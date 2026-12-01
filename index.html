@@ -3556,6 +3556,14 @@
         const visibleRows = rows.filter(
           (w) => showHiddenReportWeeks || !hidden.has(w.start),
         );
+        // Expenses outside every configured reporting week are still real costs.
+        // Keep weekly figures unchanged and show these costs in a separate reconciliation row.
+        const unmatchedExpenses = db.expenses.filter(
+          (e) => !rows.some((w) => e.date >= w.start && e.date <= w.end),
+        );
+        const unmatchedExpenseTotal = unmatchedExpenses.reduce(
+          (sum, e) => sum + n(e.amount), 0,
+        );
         const fields = ["rev", "cost", "gross", "expense", "tax", "net"];
         const totals = {
           quantity: rows.reduce((sum, w) => sum + w.quantity, 0),
@@ -3563,6 +3571,8 @@
         fields.forEach(
           (k) => (totals[k] = rows.reduce((sum, w) => sum + n(w[k]), 0)),
         );
+        totals.expense += unmatchedExpenseTotal;
+        totals.net -= unmatchedExpenseTotal;
         const headers = [
           "დასაწყისი",
           "დასასრული",
@@ -3583,7 +3593,7 @@
           </div></div>
           <div class="panel scroll weekly-report-scroll"><table class="weekly-report-table"><thead><tr><th>ხედი</th>${headers.map((x) => `<th>${x}</th>`).join("")}</tr></thead>
           <tbody>${visibleRows.map((w) => `<tr style="${hidden.has(w.start) ? "opacity:.55;" : ""}"><td><button type="button" class="tiny alt" style="white-space:nowrap" onclick="setReportWeekHidden('${w.start}', ${!hidden.has(w.start)})">${hidden.has(w.start) ? "👁️ გამოჩენა" : "🙈 ჩამალვა"}</button></td><td>${safe(dateDisplay(w.start))}</td><td>${safe(dateDisplay(w.end))}</td><td>${w.quantity}</td>${fields.map((k) => `<td class="${w[k] < 0 ? "negative" : ""}">${money(w[k])}</td>`).join("")}</tr>`).join("")}</tbody>
-          <tfoot><tr><th></th><th colspan="2">სულ — ყველა კვირა</th><td>${totals.quantity}</td>${fields.map((k) => `<td>${money(totals[k])}</td>`).join("")}</tr></tfoot></table></div>
+          <tfoot>${unmatchedExpenses.length ? `<tr><th></th><th colspan="2">კვირეულ პერიოდებს გარეთ გაწეული ხარჯები (${unmatchedExpenses.length})</th><td>0</td>${fields.map((k) => `<td>${money(k === "expense" ? unmatchedExpenseTotal : k === "net" ? -unmatchedExpenseTotal : 0)}</td>`).join("")}</tr>` : ""}<tr><th></th><th colspan="2">სულ — ყველა კვირა და დამატებითი ხარჯები</th><td>${totals.quantity}</td>${fields.map((k) => `<td>${money(totals[k])}</td>`).join("")}</tr></tfoot></table></div>
           <p class="muted">🙈 ჩამალვა მხოლოდ ხედს ცვლის — მონაცემები და საერთო ფინანსური ჯამები უცვლელია. დამალული კვირების დაბრუნება ნებისმიერ დროს შეგიძლია.</p>`;
       }
       const EXPENSE_CATEGORIES = [
