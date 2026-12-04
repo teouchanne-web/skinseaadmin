@@ -2410,6 +2410,7 @@
         return data;
       }
       function applyFinance(row) {
+        clearStockSelection();
         db = row.data;
         financeVersion = row.version;
         lastSavedSnapshot = JSON.stringify(db);
@@ -2495,6 +2496,7 @@
         updateHistoryButtons();
       }
       function restoreHistory(snapshot) {
+        clearStockSelection();
         db = JSON.parse(snapshot);
         lastSavedSnapshot = snapshot;
         if (financeVersion !== null) void pushFinance(snapshot);
@@ -2706,6 +2708,7 @@
           : [],
       );
       let stockSelectedOnly = storedStockSelection.only === true;
+      clearStockSelection();
       function persistStockSelection() {
         try {
           localStorage.setItem(
@@ -2718,6 +2721,24 @@
         } catch (e) {
           console.warn("Stock selection could not be saved", e);
         }
+      }
+      function clearStockSelection() {
+        selectedStockIds.clear();
+        stockSelectedOnly = false;
+        persistStockSelection();
+      }
+      function validStockIds(items) {
+        const ids = items.map(item => Number(item.id));
+        return ids.every(id => Number.isSafeInteger(id) && id > 0) &&
+          new Set(ids).size === ids.length;
+      }
+      function allowStockDeletion() {
+        if (financeBusy || financeFailed || financeVersion === null) return false;
+        if (!validStockIds(db.items)) {
+          alert("წაშლა დაბლოკილია: პროდუქტის ID დუბლირებულია ან არასწორია. შეინახე JSON ბექაფი.");
+          return false;
+        }
+        return true;
       }
       function toggleStockSelectedOnly() {
         stockSelectedOnly = !stockSelectedOnly;
@@ -2771,17 +2792,21 @@
         });
       }
       function deleteSelectedStock() {
+        if (!allowStockDeletion()) return;
         const matches = db.items.filter((item) =>
           selectedStockIds.has(Number(item.id)),
         );
         if (!matches.length) return;
+        const batchCounts = new Map();
+        for (const item of matches) batchCounts.set(item.batch, (batchCounts.get(item.batch) || 0) + 1);
+        const batchSummary = [...batchCounts].map(([name, count]) => `${name}: ${count} ცალი`).join("\n");
         const soldCount = matches.filter((item) => sold(item) > 0).length;
         const warning = soldCount
           ? `\n⚠️ ${soldCount} მონიშნულ პროდუქტზე გაყიდვაა დაფიქსირებული. წაშლა შეცვლის ფინანსურ ანგარიშებსაც.`
           : "";
         if (
           !confirm(
-            `ნამდვილად წავშალოთ ${matches.length} მონიშნული სტრიქონი?${warning}\nმოქმედების დაბრუნება Undo-თი შეგიძლია.`,
+            `ნამდვილად წავშალოთ ${matches.length} მონიშნული სტრიქონი?\n${batchSummary}${warning}\nმოქმედების დაბრუნება Undo-თი შეგიძლია.`,
           )
         )
           return;
@@ -3160,6 +3185,7 @@
         closeRowEditor();
       }
       function deleteStockRow(idx) {
+        if (!allowStockDeletion()) return;
         const item = db.items[idx];
         if (!item) return;
         if (
@@ -3172,11 +3198,13 @@
         if (
           !confirm(
             "წავშალოთ მხოლოდ ეს ერთი სტრიქონი?\n" +
-              item.name +
+              item.name + "\nპარტია: " + item.batch +
               "\nამ მოქმედების დაბრუნება Undo-თი შეგიძლია.",
           )
         )
           return;
+        selectedStockIds.delete(Number(item.id));
+        persistStockSelection();
         const removed = db.items.splice(idx, 1)[0];
         try {
           save();
@@ -3975,6 +4003,7 @@
         true,
       );
       function deleteBatch(i) {
+        if (!allowStockDeletion()) return;
         const batch = db.batches[i];
         if (!batch) return;
         const linked = db.items.filter((item) => item.batch === batch.name);
@@ -3987,6 +4016,7 @@
         if (!confirm(warning)) return;
         const previousItems = db.items;
         const previousBatches = db.batches;
+        clearStockSelection();
         db.items = db.items.filter((item) => item.batch !== batch.name);
         db.batches = db.batches.filter((_, index) => index !== i);
         try {
@@ -4304,6 +4334,8 @@
               "აღვადგინოთ შენახული მონაცემები? არსებული ცვლილებები ჩანაცვლდება.",
             )
           ) {
+            if (!validStockIds(obj.items)) throw Error("ფაილში პროდუქტის ID დუბლირებულია ან არასწორია");
+            clearStockSelection();
             db = obj;
             save();
           }
