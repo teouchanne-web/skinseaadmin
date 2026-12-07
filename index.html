@@ -2544,6 +2544,60 @@
           net: revenue - cost - expenses - revenue * 0.01,
         };
       }
+      // Restock allocations are tracked separately from inventory purchases.
+      // They change the available reserve, never sales, stock or profit.
+      const restockEntries = () => Array.isArray(db.restockUses) ? db.restockUses : [];
+      const restockSpent = () => restockEntries().reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100 || 0), 0) / 100;
+      const restockBalance = () => Math.round((stats().cost - restockSpent()) * 100) / 100;
+      function renderRestockHistory() {
+        const entries = restockEntries();
+        if (!entries.length) return '<p class="muted">მარაგის თანხა ჯერ არ გამოგიყენებია.</p>';
+        return '<div class="scroll"><table style="min-width:550px"><thead><tr><th>თარიღი</th><th>პარტია / შენიშვნა</th><th>გამოყენებული</th><th></th></tr></thead><tbody>' +
+          entries.map((e, index) => `<tr><td>${safe(e.date)}</td><td>${safe(e.note)}</td><td>${money(e.amount)}</td><td><button type="button" class="alt tiny" onclick="deleteRestockUse(${index})">წაშლა</button></td></tr>`).join('') +
+          '</tbody></table></div>';
+      }
+      function openRestockModal() {
+        if (financeBusy || financeFailed || financeVersion === null) return;
+        const balance = restockBalance();
+        if (balance <= 0) return alert("მარაგისთვის ხელმისაწვდომი თანხა არ გაქვს.");
+        const overlay = document.createElement("div");
+        overlay.className = "extra-dialog-backdrop";
+        overlay.id = "restockOverlay";
+        overlay.innerHTML = `<form class="extra-dialog" id="restockForm">
+          <h2>💳 მარაგის თანხის გამოყენება</h2>
+          <p class="muted">ხელმისაწვდომია: <strong>${money(balance)}</strong>. აქ ჩაიწერება მხოლოდ მარაგისთვის გამოყოფილი თანხის გამოყენება; პარტიის შესყიდვის ხარჯი მეორედ არ დაითვლება.</p>
+          <label>თანხა (₾)<input name="amount" type="number" min="0.01" max="${balance.toFixed(2)}" step="0.01" required style="width:100%"></label>
+          <label>თარიღი<input name="date" type="date" required style="width:100%"></label>
+          <label>პარტია / შენიშვნა<input name="note" type="text" maxlength="160" placeholder="მაგ.: მეორე პარტია" required style="width:100%"></label>
+          <div class="actions"><button type="button" class="alt" id="restockCancel">გაუქმება</button><button type="submit">💾 გამოყენების შენახვა</button></div>
+        </form>`;
+        document.body.appendChild(overlay);
+        overlay.querySelector('[name="date"]').value = new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+        overlay.querySelector("#restockCancel").onclick = () => overlay.remove();
+        overlay.querySelector("#restockForm").onsubmit = e => {
+          e.preventDefault();
+          if (financeBusy || financeFailed || financeVersion === null) return;
+          const form = e.currentTarget;
+          const amount = Number(form.elements.amount.value);
+          const cents = Math.round(amount * 100);
+          const availableCents = Math.round(restockBalance() * 100);
+          const date = form.elements.date.value;
+          const note = form.elements.note.value.trim();
+          if (!Number.isFinite(amount) || cents <= 0 || Math.abs(amount*100-cents) > 0.0001 || cents > availableCents || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !note) {
+            alert("შეამოწმე თანხა, თარიღი და შენიშვნა."); return;
+          }
+          if (!Array.isArray(db.restockUses)) db.restockUses = [];
+          db.restockUses.push({amount:cents/100,date,note});
+          overlay.remove();
+          save();
+        };
+      }
+      function deleteRestockUse(index) {
+        if (financeBusy || financeFailed || financeVersion === null) return;
+        if (!restockEntries()[index] || !confirm("წავშალოთ ეს გამოყენების ჩანაწერი? თანხა ხელმისაწვდომ ნაშთს დაუბრუნდება.")) return;
+        db.restockUses.splice(index, 1);
+        save();
+      }
       function renderOverview() {
         let s = stats();
         let counts = {};
@@ -2554,7 +2608,7 @@
         const metric = (name, val, sub = "") =>
           `<div class="metric"><span>${name}</span><strong>${val}</strong><span>${sub}</span></div>`;
         $("overview").innerHTML =
-          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("სუფთა შედეგი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგის შესავსები", money(s.cost))}${metric("საწყისი მთლიანი მოგება", money(s.revenue - s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("სუფთა შედეგი", money(s.net))}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
+          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("სუფთა შედეგი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("საწყისი მთლიანი მოგება", money(s.revenue - s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("სუფთა შედეგი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
       }
       const PRODUCT_PALETTE = [
         ["#DDEEF9", "#5294C4"],
