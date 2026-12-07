@@ -1649,7 +1649,7 @@
                 <input id="productTotal" readonly value="0.00 ₾" />
               </div>
               <div>
-                <label>კურიერის თანხა, ₾ *</label>
+                <label>მომხმარებლის მიწოდების საფასური, ₾ *</label>
                 <input
                   id="deliveryFee"
                   name="delivery_fee"
@@ -1658,6 +1658,10 @@
                   step="0.01"
                   value="0"
                   required />
+              </div>
+              <div>
+                <label>SKINSEA-ს კურიერის ხარჯი, ₾ *</label>
+                <input id="courierCost" name="courier_cost" type="number" min="0" step="0.01" value="0" required />
               </div>
               <div class="full">
                 <label>მომხმარებლის გადასახდელი, ₾</label>
@@ -1716,7 +1720,7 @@
                 ><input id="editProductTotal" readonly value="0.00 ₾" />
               </div>
               <div>
-                <label>კურიერის თანხა, ₾ *</label
+                <label>მომხმარებლის მიწოდების საფასური, ₾ *</label
                 ><input
                   id="editDeliveryFee"
                   name="delivery_fee"
@@ -1726,7 +1730,7 @@
                   required />
               </div>
               <div class="full">
-                <label>სულ გადასახდელი, ₾</label
+                <label>SKINSEA-ს კურიერის ხარჯი, ₾ *</label><input id="editCourierCost" name="courier_cost" type="number" min="0" step="0.01" value="0" required /></div><div class="full"><label>სულ გადასახდელი, ₾</label
                 ><input id="editGrandTotal" readonly value="0.00 ₾" />
               </div>
               <div class="full">
@@ -2535,13 +2539,15 @@
           cost += q * n(i.cost);
         }
         const expenses = db.expenses.reduce((a, e) => a + n(e.amount), 0);
+        const courierCosts = Number(window.skinseaCourierCosts || 0);
         return {
           sales,
           revenue,
           cost,
           expenses,
+          courierCosts,
           tax: revenue * 0.01,
-          net: revenue - cost - expenses - revenue * 0.01,
+          net: revenue - cost - expenses - courierCosts - revenue * 0.01,
         };
       }
       // Restock allocations are tracked separately from inventory purchases.
@@ -2598,6 +2604,9 @@
         db.restockUses.splice(index, 1);
         save();
       }
+      document.addEventListener("skinseaCourierUpdated", () => {
+        if (financeVersion !== null) renderOverview();
+      });
       function renderOverview() {
         let s = stats();
         let counts = {};
@@ -2608,7 +2617,7 @@
         const metric = (name, val, sub = "") =>
           `<div class="metric"><span>${name}</span><strong>${val}</strong><span>${sub}</span></div>`;
         $("overview").innerHTML =
-          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("სუფთა შედეგი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("საწყისი მთლიანი მოგება", money(s.revenue - s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("სუფთა შედეგი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
+          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა შედეგი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("საწყისი მთლიანი მოგება", money(s.revenue - s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა შედეგი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
       }
       const PRODUCT_PALETTE = [
         ["#DDEEF9", "#5294C4"],
@@ -4852,6 +4861,7 @@
               return {
                 product: Number(item.product_total),
                 delivery: Number(item.delivery_fee),
+                courierCost: Number.isFinite(Number(item.courier_cost)) && Number(item.courier_cost) >= 0 ? Number(item.courier_cost) : 0,
               };
             }
             // Online orders store historical unit prices in price.
@@ -4862,7 +4872,7 @@
                 Number.isSafeInteger(Number(x.quantity ?? 1)) && Number(x.quantity ?? 1) >= 1)) {
                 const cents = a.reduce((sum, x) => sum + Math.round(orderUnitPrice(x) * Number(x.quantity ?? 1) * 100), 0);
                 const delivery = Math.round(total * 100) - cents;
-                if (delivery >= 0) return { product: cents / 100, delivery: delivery / 100 };
+                if (delivery >= 0) return { product: cents / 100, delivery: delivery / 100, courierCost: 0 };
               }
             }
           } catch {}
@@ -5029,6 +5039,12 @@
             return;
           }
           orders = data || [];
+          window.skinseaCourierCosts = Math.round(orders.reduce((sum, order) => {
+            if (!["confirmed", "shipped", "delivered"].includes(order.status)) return sum;
+            const value = breakdown(order)?.courierCost || 0;
+            return sum + Math.round(value * 100);
+          }, 0)) / 100;
+          document.dispatchEvent(new Event("skinseaCourierUpdated"));
           render();
         }
         function render() {
@@ -5064,7 +5080,7 @@
                     .join("");
                   const bd = breakdown(o);
                   const priceHtml = bd
-                    ? `<br><b>პროდუქცია:</b> ${safe(money(bd.product))}<br><b>კურიერი:</b> ${safe(money(bd.delivery))}`
+                    ? `<br><b>პროდუქცია:</b> ${safe(money(bd.product))}<br><b>მომხმარებლის მიწოდების საფასური:</b> ${safe(money(bd.delivery))}<br><b>SKINSEA-ს კურიერის ხარჯი:</b> ${safe(money(bd.courierCost))}`
                     : `<br><span class="muted">პროდუქციისა და კურიერის თანხები ცალ-ცალკე არ არის შენახული</span>`;
                   return `<article class="order"><div class="row"><h3>#${safe(o.id)} · ${safe(o.customer_name || "უსახელო")}</h3><span class="pill ${st === "delivered" ? "done" : st === "cancelled" ? "cancel" : st === "confirmed" ? "confirmed" : st === "shipped" ? "shipped" : ""}">${safe(statusLabels[st] || st)}</span></div><p class="muted">${safe(date)}</p><p><b>ტელ:</b> ${safe(o.phone || "—")}<br><b>მისამართი:</b> ${safe(o.address || "—")}<br><b>პროდუქტები:</b> ${safe(getItems(o))}${priceHtml}<br><b>სულ გადასახდელი:</b> ${safe(money(o.total))}${o.comment ? "<br><b>შენიშვნა:</b> " + safe(o.comment) : ""}</p><div class="actions"><select aria-label="შეკვეთის სტატუსი" data-status="${o.id}">${opts}</select><button data-save="${o.id}" class="secondary">💾 სტატუსის შენახვა</button><button data-edit="${o.id}" class="outline">✏️ რედაქტირება</button><button data-delete="${o.id}" class="outline" style="color:#a34141;border-color:#f0cccc">🗑️ წაშლა</button><button data-copy="${o.id}" class="outline">📋 ტექსტის კოპირება</button></div></article>`;
                 })
@@ -5279,6 +5295,7 @@
           form.elements.comment.value = order.comment || "";
           const bd = breakdown(order);
           $("editDeliveryFee").value = bd ? bd.delivery : "";
+          $("editCourierCost").value = bd ? bd.courierCost : 0;
           $("legacyPriceNote").classList.toggle("hide", !!bd);
           $("editProductRows").replaceChildren();
           let items = [];
@@ -5340,6 +5357,7 @@
           }));
           const deliveryText = $("editDeliveryFee").value;
           const fee = deliveryText === "" ? NaN : Number(deliveryText);
+          const courierCost = Number($("editCourierCost").value);
           const valid =
             products.length &&
             products.every(
@@ -5350,8 +5368,7 @@
                 Number.isSafeInteger(p.quantity) &&
                 p.quantity >= 1,
             ) &&
-            Number.isFinite(fee) &&
-            fee >= 0;
+            Number.isFinite(fee) && fee >= 0 && Number.isFinite(courierCost) && courierCost >= 0;
           if (!valid) {
             notify(
               "შეავსე თითოეული პროდუქტის ფასი, რაოდენობა და კურიერის თანხა.",
@@ -5375,6 +5392,7 @@
                 skinsea_admin_breakdown: true,
                 product_total: cents / 100,
                 delivery_fee: feeCents / 100,
+                courier_cost: Math.round(courierCost * 100) / 100,
               },
             ]),
             total: (cents + feeCents) / 100,
@@ -5411,7 +5429,8 @@
             phone = String(f.get("phone") || "").trim(),
             address = String(f.get("address") || "").trim(),
             products = collectProducts(),
-            deliveryFee = Number(f.get("delivery_fee"));
+            deliveryFee = Number(f.get("delivery_fee")),
+            courierCost = Number(f.get("courier_cost"));
           const validProducts =
             products.length > 0 &&
             products.every(
@@ -5434,7 +5453,7 @@
             !address ||
             !validProducts ||
             !Number.isFinite(deliveryFee) ||
-            deliveryFee < 0 ||
+            deliveryFee < 0 || !Number.isFinite(courierCost) || courierCost < 0 ||
             !Number.isFinite(total)
           ) {
             notify("შეავსე პროდუქტის დასახელება, ფასი და რაოდენობა სწორად.");
@@ -5450,6 +5469,7 @@
                 skinsea_admin_breakdown: true,
                 product_total: productCents / 100,
                 delivery_fee: feeCents / 100,
+                courier_cost: Math.round(courierCost * 100) / 100,
               },
             ]),
             total,
