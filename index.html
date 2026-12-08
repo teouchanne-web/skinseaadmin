@@ -1499,6 +1499,19 @@
         }
       }
     </style>
+<style id="skinsea-tax-styles">
+      .tax-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:15px;margin-top:16px}
+      .tax-card{border:1px solid #bde5ef;border-radius:18px;padding:20px;background:#fff;box-shadow:0 5px 15px #287e9e12}
+      .tax-card h2{color:#176482}.tax-amounts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+      .tax-amounts>div{background:#e9f7fb;padding:13px;border-radius:12px;min-width:0}
+      .tax-amounts span{font-size:12px;color:#456979;display:block}.tax-amounts strong{display:block;font-size:22px;color:#176482;margin-top:6px}
+      .tax-field{display:grid;gap:6px;margin:13px 0;font-weight:650;font-size:12px}.tax-field input{width:100%}
+      .tax-check{display:flex;gap:10px;align-items:center;margin:12px 0;font-weight:700}
+      .tax-check input{width:18px;height:18px;accent-color:#188ba3}
+      .tax-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tax-dates label{display:grid;gap:5px;font-size:12px}
+      .tax-dates input{width:100%;min-width:0}.tax-alert{background:#fff2d9;color:#80530e;padding:10px;border-radius:9px;font-size:12px}
+      @media(max-width:550px){.tax-amounts strong{font-size:18px}.tax-card{padding:14px}}
+    </style>
   </head>
   <body>
     <header>
@@ -1582,7 +1595,7 @@
         ><button data-tab="stock">📦 კვირეული მარაგი</button
         ><button data-tab="soldTab">🛍️ გაყიდული პროდუქტები</button
         ><button data-tab="weekly">📅 კვირეული ანგარიში</button
-        ><button data-tab="expenses">💳 ხარჯები</button
+        ><button data-tab="taxes">🧾 გადასახადები</button><button data-tab="expenses">💳 ხარჯები</button
         ><button data-tab="batches">🚚 შესყიდვების პარტიები</button
         ><button data-tab="ordersTab">🛍️ შეკვეთები</button
         ><button data-tab="docsTab">📁 დოკები და ინვოისები</button>
@@ -1593,7 +1606,8 @@
       <section id="stock" class="hidden"></section>
       <section id="soldTab" class="hidden"></section>
       <section id="weekly" class="hidden"></section>
-      <section id="expenses" class="hidden"></section>
+      <section id="taxes" class="hidden"></section>
+       <section id="expenses" class="hidden"></section>
       <section id="batches" class="hidden"></section>
       <section id="ordersTab" class="hidden">
         <div id="orderNotice" role="status"></div>
@@ -2641,6 +2655,70 @@
       document.addEventListener("skinseaCourierUpdated", () => {
         if (financeVersion !== null) { renderOverview(); renderWeekly(); }
       });
+      // Tax checklist lives in the same versioned Supabase finance record.
+      // A weekly sale spanning two calendar months cannot be allocated reliably
+      // without the exact sale date, so it is excluded from the estimate.
+      const taxMonthKey = (date) => String(date || "").slice(0,7);
+      const taxEntries = () => (db.taxMonths ||= {});
+      const taxMonthNames = ["იანვარი","თებერვალი","მარტი","აპრილი","მაისი","ივნისი","ივლისი","აგვისტო","სექტემბერი","ოქტომბერი","ნოემბერი","დეკემბერი"];
+      function taxMonthLabel(k) { const [y,m]=k.split("-").map(Number); return `${taxMonthNames[m-1]} ${y}`; }
+      function taxMonthData(k) {
+        let estimated=0, crossing=0;
+        for (const i of db.items) for (let w=0;w<db.weeks.length;w++) {
+          const wk=db.weeks[w], key=db.headers[w*2]?.[0];
+          const qty=n(i.weekly?.[key]);
+          if (!qty || !wk || !key) continue;
+          const a=taxMonthKey(wk.start), b=taxMonthKey(wk.end);
+          if (a===k && b===k) estimated+=qty*n(i.price);
+          else if (a!==b && (a===k || b===k)) crossing+=qty*n(i.price);
+        }
+        return {estimated, crossing};
+      }
+      function renderTaxes() {
+        const root=$("taxes"); if(!root) return;
+        const now=new Date();
+        const months=new Set(Object.keys(taxEntries()));
+        for(let y=2026;y<=Math.max(2027,now.getFullYear()+1);y++) for(let m=1;m<=12;m++) {
+          if(y===2026 && m<11) continue;
+          if(y>now.getFullYear() || (y===now.getFullYear() && m>now.getMonth()+1)) continue;
+          months.add(`${y}-${String(m).padStart(2,"0")}`);
+        }
+        for(const wk of db.weeks) { if(wk.start) months.add(taxMonthKey(wk.start)); }
+        const keys=[...months].filter(k=>/^\d{4}-\d{2}$/.test(k)).sort().reverse();
+        root.innerHTML=`<h1>🧾 გადასახადების კალენდარი</h1>
+          <p class="muted">მცირე ბიზნესის საშემოსავლო გადასახადი — დეკლარაცია და გადახდა მომდევნო თვის 15 რიცხვამდე. მონიშვნები ინახება SKINSEA-ს საერთო ბაზაში; RS.ge-ზე არაფერს აგზავნის.</p>
+          <div class="tax-grid">${keys.map(k=>{
+            const entry=taxEntries()[k]||{}, d=taxMonthData(k);
+            const revenue=entry.revenue==null?d.estimated:n(entry.revenue);
+            const due=new Date(Number(k.slice(0,4)),Number(k.slice(5,7)),15);
+            const dueStr=`15.${String(due.getMonth()+1).padStart(2,"0")}.${due.getFullYear()}`;
+            const complete=!!entry.declared && !!entry.paid;
+            return `<article class="tax-card"><div class="flex"><h2 style="margin:0">${taxMonthLabel(k)}</h2><span class="tag ${complete?'ok':'warn'}">${complete?'✓ დასრულებულია':'შესასრულებელი'}</span></div>
+              <p class="muted">დეკლარაცია და გადახდა: ${dueStr}</p>
+              <div class="tax-amounts"><div><span>დასაბეგრი შემოსავალი</span><strong>${money(revenue)}</strong></div><div><span>1% გადასახადი</span><strong>${money(revenue*.01)}</strong></div></div>
+              ${d.crossing>0?`<p class="tax-alert">⚠ თვის საზღვარზე გადასული კვირის გაყიდვები (${money(d.crossing)}) ავტომატურად არ განაწილდა. გადაამოწმე ზუსტი გაყიდვის თარიღებით და ჩაწერე სწორი თვიური შემოსავალი.</p>`:''}
+              <label class="tax-field">დასაბეგრი შემოსავალი (₾) — შესწორება<input type="number" min="0" step="0.01" value="${entry.revenue==null?'':n(entry.revenue)}" placeholder="ავტომატური: ${d.estimated.toFixed(2)}" onchange="updateTaxMonth('${k}','revenue',this.value)"></label>
+              <label class="tax-check"><input type="checkbox" ${entry.declared?'checked':''} onchange="updateTaxMonth('${k}','declared',this.checked)"> დეკლარაცია გაგზავნილია</label>
+              <label class="tax-check"><input type="checkbox" ${entry.paid?'checked':''} onchange="updateTaxMonth('${k}','paid',this.checked)"> გადასახადი გადახდილია</label>
+              <div class="tax-dates"><label>დეკლარაციის თარიღი<input type="date" value="${safe(entry.declaredDate||'')}" onchange="updateTaxMonth('${k}','declaredDate',this.value)"></label><label>გადახდის თარიღი<input type="date" value="${safe(entry.paidDate||'')}" onchange="updateTaxMonth('${k}','paidDate',this.value)"></label></div>
+              <label class="tax-field">რეალურად გადახდილი თანხა (₾)<input type="number" min="0" step="0.01" value="${entry.paidAmount??''}" placeholder="მაგ. ${(revenue*.01).toFixed(2)}" onchange="updateTaxMonth('${k}','paidAmount',this.value)"></label>
+            </article>`;
+          }).join('')}</div><p class="muted">შენიშვნა: თანხა გაყიდვების კვირეული აღრიცხვიდან ითვლება; თვის საზღვარზე გადასული კვირები ხელით გადაამოწმე. რეალური დასაბეგრი შემოსავალი და გადახდის ვალდებულება RS.ge-ს მონაცემებით გადაამოწმე. გადახდის მონიშვნა მოგებიდან თანხას მეორედ არ აკლებს.</p>`;
+      }
+      function updateTaxMonth(k,field,value) {
+        if(financeBusy || financeFailed || financeVersion===null) {alert("დაელოდე სინქრონიზაციას");return;}
+        const row=(taxEntries()[k] ||= {});
+        if(field==='revenue'||field==='paidAmount') {
+          if(value==='') delete row[field];
+          else if(Number.isFinite(Number(value)) && Number(value)>=0) row[field]=Number(value);
+          else {alert("შეიყვანე სწორი თანხა");renderTaxes();return;}
+        } else if(field==='declared'||field==='paid') {
+          row[field]=!!value;
+          const dateField=field==='declared'?'declaredDate':'paidDate';
+          if(value && !row[dateField]) row[dateField]=new Date().toLocaleDateString('en-CA');
+        } else row[field]=value;
+        save();
+      }
       function renderOverview() {
         let s = stats();
         let counts = {};
@@ -4155,6 +4233,7 @@
         renderSold();
         renderWeekly();
         renderExpenses();
+        renderTaxes();
         renderBatches();
       }
       document.querySelectorAll("[data-tab]").forEach(
@@ -4169,6 +4248,7 @@
               "soldTab",
               "weekly",
               "expenses",
+              "taxes",
               "batches",
               "ordersTab",
               "docsTab",
