@@ -1500,9 +1500,20 @@
       }
     </style>
 <style id="skinsea-tax-styles">
-      .tax-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:18px auto;max-width:860px}
-      .tax-card{border:1px solid #bde5ef;border-radius:17px;padding:0;background:#fff;box-shadow:0 5px 15px #287e9e12;overflow:hidden}.tax-card[open]{border-color:#5fb6c9;box-shadow:0 8px 25px #287e9e1b}.tax-summary{list-style:none;cursor:pointer;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:14px;background:#f4fbfe}.tax-summary::-webkit-details-marker{display:none}.tax-summary h2{margin:0;font-size:18px}.tax-summary small{display:block;color:#688694;margin-top:5px}.tax-summary-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}.tax-summary-right strong{font-size:19px;color:#176482}.tax-summary:after{content:"⌄";font-size:24px;color:#247e97}.tax-card[open] .tax-summary:after{content:"⌃"}.tax-content{padding:8px 20px 20px}.tax-year{margin:26px 0 9px;color:#145c78;font-size:17px;border-bottom:1px solid #bde5ef;padding-bottom:8px}
-      .tax-card h2{color:#176482}.tax-amounts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+      .tax-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:16px}
+      .tax-card{border:1px solid #bde5ef;border-radius:18px;padding:20px;background:#fff;box-shadow:0 5px 15px #287e9e12}
+      .tax-card h2{color:#176482}
+      .tax-card{padding:0;overflow:hidden}
+      .tax-card summary{list-style:none;cursor:pointer;padding:17px 19px;background:#f2fbfd;display:flex;justify-content:space-between;align-items:center;gap:10px}
+      .tax-card summary::-webkit-details-marker{display:none}
+      .tax-card summary::after{content:'⌄';font-size:23px;color:#287e9e}
+      .tax-card[open] summary::after{content:'⌃'}
+      .tax-card[open]{border-color:#61b8cc}
+      .tax-card-content{padding:5px 19px 19px}
+      .tax-card summary h2{margin:0;font-size:18px}
+      .tax-card summary .muted{margin:5px 0 0}
+      .tax-grid{align-items:start}
+      @media(max-width:800px){.tax-grid{grid-template-columns:1fr}}.tax-amounts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
       .tax-amounts>div{background:#e9f7fb;padding:13px;border-radius:12px;min-width:0}
       .tax-amounts span{font-size:12px;color:#456979;display:block}.tax-amounts strong{display:block;font-size:22px;color:#176482;margin-top:6px}
       .tax-field{display:grid;gap:6px;margin:13px 0;font-weight:650;font-size:12px}.tax-field input{width:100%}
@@ -1510,7 +1521,7 @@
       .tax-check input{width:18px;height:18px;accent-color:#188ba3}
       .tax-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tax-dates label{display:grid;gap:5px;font-size:12px}
       .tax-dates input{width:100%;min-width:0}.tax-alert{background:#fff2d9;color:#80530e;padding:10px;border-radius:9px;font-size:12px}
-      @media(max-width:550px){.tax-amounts strong{font-size:18px}.tax-summary{padding:14px;align-items:flex-start}.tax-summary-right{gap:6px}.tax-summary-right strong{font-size:16px}.tax-content{padding:6px 14px 16px}.tax-dates{grid-template-columns:1fr}}
+      @media(max-width:550px){.tax-amounts strong{font-size:18px}.tax-card-content{padding:5px 14px 14px}}
     </style>
   </head>
   <body>
@@ -2684,8 +2695,7 @@
           months.add(`${y}-${String(m).padStart(2,"0")}`);
         }
         for(const wk of db.weeks) { if(wk.start) months.add(taxMonthKey(wk.start)); }
-        const keys=[...months].filter(k=>/^\d{4}-\d{2}$/.test(k)).sort().reverse();
-        let taxLastYear="";
+        const keys=[...months].filter(k=>/^\d{4}-\d{2}$/.test(k)).sort();
         root.innerHTML=`<h1>🧾 გადასახადების კალენდარი</h1>
           <p class="muted">მცირე ბიზნესის საშემოსავლო გადასახადი — დეკლარაცია და გადახდა მომდევნო თვის 15 რიცხვამდე. მონიშვნები ინახება SKINSEA-ს საერთო ბაზაში; RS.ge-ზე არაფერს აგზავნის.</p>
           <div class="tax-grid">${keys.map(k=>{
@@ -2694,10 +2704,7 @@
             const due=new Date(Number(k.slice(0,4)),Number(k.slice(5,7)),15);
             const dueStr=`15.${String(due.getMonth()+1).padStart(2,"0")}.${due.getFullYear()}`;
             const complete=!!entry.declared && !!entry.paid;
-            const year=k.slice(0,4), yearHeader=year!==taxLastYear?`<h2 class="tax-year">${year} წელი</h2>`:""; taxLastYear=year;
-            const currentKey=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
-            const open=k===currentKey?' open':'';
-            return `${yearHeader}<details class="tax-card"${open}><summary class="tax-summary"><div><h2>${taxMonthLabel(k)}</h2><small>დეკლარაცია და გადახდა: ${dueStr}</small></div><div class="tax-summary-right"><strong>${money(revenue*.01)}</strong><span class="tag ${complete?'ok':'warn'}">${complete?'✓ დასრულებულია':'შესასრულებელი'}</span></div></summary><div class="tax-content">
+            return `<details class="tax-card"><summary><div><h2>${taxMonthLabel(k)}</h2><p class="muted">დეკლარაცია და გადახდა: ${dueStr}</p></div><span class="tag ${complete?'ok':'warn'}">${complete?'✓ დასრულებულია':'შესასრულებელი'}</span></summary><div class="tax-card-content">
               <div class="tax-amounts"><div><span>დასაბეგრი შემოსავალი</span><strong>${money(revenue)}</strong></div><div><span>1% გადასახადი</span><strong>${money(revenue*.01)}</strong></div></div>
               ${d.crossing>0?`<p class="tax-alert">⚠ თვის საზღვარზე გადასული კვირის გაყიდვები (${money(d.crossing)}) ავტომატურად არ განაწილდა. გადაამოწმე ზუსტი გაყიდვის თარიღებით და ჩაწერე სწორი თვიური შემოსავალი.</p>`:''}
               <label class="tax-field">დასაბეგრი შემოსავალი (₾) — შესწორება<input type="number" min="0" step="0.01" value="${entry.revenue==null?'':n(entry.revenue)}" placeholder="ავტომატური: ${d.estimated.toFixed(2)}" onchange="updateTaxMonth('${k}','revenue',this.value)"></label>
