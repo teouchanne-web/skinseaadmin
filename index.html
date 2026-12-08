@@ -1522,7 +1522,7 @@
       .tax-check input{width:23px;height:23px;min-width:23px;accent-color:#188ba3;cursor:pointer}
       .tax-note{display:grid;gap:6px;margin:13px 0;font-size:12px;font-weight:700;color:#24586a}
       .tax-note textarea{width:100%;min-height:58px;max-height:120px;resize:vertical;border:1px solid #c4e0e8;border-radius:10px;padding:10px;font:inherit;font-size:13px;background:#f9fdff;color:#173b4b}
-      .tax-dates{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;max-width:380px}.tax-date-hint{font-weight:400;color:#628695}.tax-date-display{font-size:12px;color:#267c91;font-weight:600}.tax-date-label{font-size:12px;font-weight:700;color:#145c78}.tax-picker-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tax-picker-button{position:relative;display:inline-flex!important;align-items:center;justify-content:center;background:#e8f7fa;border:1px solid #9bcfda;border-radius:10px;padding:10px 16px;font-weight:700!important;color:#17647b;cursor:pointer;overflow:hidden}.tax-native-picker{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;box-sizing:border-box}.tax-native-picker::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}.tax-clear-date{padding:9px 12px;font-size:12px}.tax-date-parts{display:grid;grid-template-columns:0.8fr 1.4fr 1fr;gap:8px}.tax-date-parts label{display:grid;gap:5px;font-size:12px}.tax-date-parts select{width:100%;min-width:0;border:1px solid #c8dfe5;border-radius:9px;background:white;padding:9px 7px;font:inherit;color:#154f66}.tax-dates label{display:grid;gap:5px;font-size:12px}
+      .tax-dates{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;max-width:380px}.tax-date-hint{font-weight:400;color:#628695}.tax-date-display{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 13px;border-radius:10px;background:#f0f9fc;border:1px solid #b7dce6;font-size:17px;color:#155f78;font-weight:800;letter-spacing:.4px;font-variant-numeric:tabular-nums;white-space:nowrap}.tax-date-label{font-size:12px;font-weight:700;color:#145c78}.tax-picker-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.tax-picker-button{position:relative;display:inline-flex!important;align-items:center;justify-content:center;background:#e8f7fa;border:1px solid #9bcfda;border-radius:10px;padding:10px 16px;font-weight:700!important;color:#17647b;cursor:pointer;overflow:hidden}.tax-native-picker{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;box-sizing:border-box}.tax-native-picker::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}.tax-clear-date{padding:9px 12px;font-size:12px}.tax-date-parts{display:grid;grid-template-columns:0.8fr 1.4fr 1fr;gap:8px}.tax-date-parts label{display:grid;gap:5px;font-size:12px}.tax-date-parts select{width:100%;min-width:0;border:1px solid #c8dfe5;border-radius:9px;background:white;padding:9px 7px;font:inherit;color:#154f66}.tax-dates label{display:grid;gap:5px;font-size:12px}
       .tax-dates input{width:100%;min-width:0}.tax-alert{background:#fff2d9;color:#80530e;padding:10px;border-radius:9px;font-size:12px}
       @media(max-width:550px){.tax-amounts strong{font-size:18px}.tax-card-content{padding:5px 14px 14px}}
     </style>
@@ -2742,8 +2742,8 @@
                     <input type="date" class="tax-native-picker" aria-label="გადახდის თარიღის არჩევა" value="${safe(entry.paidDate||'')}" onchange="updateTaxMonth('${k}','paidDate',this.value)">
                   </label>
                   ${entry.paidDate?`<button type="button" class="tax-clear-date" onclick="updateTaxMonth('${k}','paidDate','');this.closest('.tax-dates').querySelector('.tax-native-picker').value=''">გასუფთავება</button>`:''}
+                  <span class="tax-date-display" aria-live="polite">${entry.paidDate?taxFormatDate(entry.paidDate):'თარიღი არ არის არჩეული'}</span>
                 </div>
-                <small class="tax-date-display">${entry.paidDate?taxFormatDate(entry.paidDate):'თარიღი ჯერ არ არის არჩეული'}</small>
               </div>
               <label class="tax-field">რეალურად გადახდილი თანხა (₾)<input type="number" min="0" step="0.01" value="${entry.paidAmount??''}" placeholder="მაგ. ${(revenue*.01).toFixed(2)}" onchange="updateTaxMonth('${k}','paidAmount',this.value)"></label>
               <label class="tax-note">📝 შენიშვნა (არასავალდებულო)<textarea maxlength="500" placeholder="მაგ. ნულოვანი დეკლარაცია, ქვითრის ნომერი…" onchange="updateTaxMonth('${k}','note',this.value)">${taxEscape(entry.note)}</textarea></label>
@@ -2776,7 +2776,7 @@
           if(taxDate){const dateInput=card.querySelector(`input[data-tax-date="${taxDate}"]`);if(dateInput)dateInput.value=row[taxDate]||'';}
           if(field==='paidDate'){
             const hint=card.querySelector('.tax-date-display');
-            if(hint) hint.textContent=row.paidDate?taxFormatDate(row.paidDate):'თარიღი ჯერ არ არის არჩეული';
+            if(hint) hint.textContent=row.paidDate?taxFormatDate(row.paidDate):'თარიღი არ არის არჩეული';
           }
           if(field==='revenue'){
             const rev=row.revenue==null?taxMonthData(k).estimated:n(row.revenue);
