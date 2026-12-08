@@ -1518,7 +1518,10 @@
       .tax-amounts span{font-size:12px;color:#456979;display:block}.tax-amounts strong{display:block;font-size:22px;color:#176482;margin-top:6px}
       .tax-field{display:grid;gap:6px;margin:13px 0;font-weight:650;font-size:12px}.tax-field input{width:100%}
       .tax-check{display:flex;gap:10px;align-items:center;margin:12px 0;font-weight:700}
-      .tax-check input{width:18px;height:18px;accent-color:#188ba3}
+      .tax-check{cursor:pointer;min-height:38px;padding:4px 0;user-select:none}
+      .tax-check input{width:23px;height:23px;min-width:23px;accent-color:#188ba3;cursor:pointer}
+      .tax-note{display:grid;gap:6px;margin:13px 0;font-size:12px;font-weight:700;color:#24586a}
+      .tax-note textarea{width:100%;min-height:58px;max-height:120px;resize:vertical;border:1px solid #c4e0e8;border-radius:10px;padding:10px;font:inherit;font-size:13px;background:#f9fdff;color:#173b4b}
       .tax-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tax-dates label{display:grid;gap:5px;font-size:12px}
       .tax-dates input{width:100%;min-width:0}.tax-alert{background:#fff2d9;color:#80530e;padding:10px;border-radius:9px;font-size:12px}
       @media(max-width:550px){.tax-amounts strong{font-size:18px}.tax-card-content{padding:5px 14px 14px}}
@@ -2673,6 +2676,7 @@
       const taxEntries = () => (db.taxMonths ||= {});
       const taxMonthNames = ["იანვარი","თებერვალი","მარტი","აპრილი","მაისი","ივნისი","ივლისი","აგვისტო","სექტემბერი","ოქტომბერი","ნოემბერი","დეკემბერი"];
       function taxMonthLabel(k) { const [y,m]=k.split("-").map(Number); return `${taxMonthNames[m-1]} ${y}`; }
+      function taxEscape(value) {return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
       function taxMonthData(k) {
         let estimated=0, crossing=0;
         for (const i of db.items) for (let w=0;w<db.weeks.length;w++) {
@@ -2716,8 +2720,9 @@
               <label class="tax-field">დასაბეგრი შემოსავალი (₾) — შესწორება<input type="number" min="0" step="0.01" value="${entry.revenue==null?'':n(entry.revenue)}" placeholder="ავტომატური: ${d.estimated.toFixed(2)}" onchange="updateTaxMonth('${k}','revenue',this.value)"></label>
               <label class="tax-check"><input type="checkbox" ${entry.declared?'checked':''} onchange="updateTaxMonth('${k}','declared',this.checked)"> დეკლარაცია გაგზავნილია</label>
               <label class="tax-check"><input type="checkbox" ${entry.paid?'checked':''} onchange="updateTaxMonth('${k}','paid',this.checked)"> გადასახადი გადახდილია</label>
-              <div class="tax-dates"><label>დეკლარაციის თარიღი<input type="date" value="${safe(entry.declaredDate||'')}" onchange="updateTaxMonth('${k}','declaredDate',this.value)"></label><label>გადახდის თარიღი<input type="date" value="${safe(entry.paidDate||'')}" onchange="updateTaxMonth('${k}','paidDate',this.value)"></label></div>
+              <div class="tax-dates"><label>დეკლარაციის თარიღი<input data-tax-date="declaredDate" type="date" value="${safe(entry.declaredDate||'')}" onchange="updateTaxMonth('${k}','declaredDate',this.value)"></label><label>გადახდის თარიღი<input data-tax-date="paidDate" type="date" value="${safe(entry.paidDate||'')}" onchange="updateTaxMonth('${k}','paidDate',this.value)"></label></div>
               <label class="tax-field">რეალურად გადახდილი თანხა (₾)<input type="number" min="0" step="0.01" value="${entry.paidAmount??''}" placeholder="მაგ. ${(revenue*.01).toFixed(2)}" onchange="updateTaxMonth('${k}','paidAmount',this.value)"></label>
+              <label class="tax-note">📝 შენიშვნა (არასავალდებულო)<textarea maxlength="500" placeholder="მაგ. ნულოვანი დეკლარაცია, ქვითრის ნომერი…" onchange="updateTaxMonth('${k}','note',this.value)">${taxEscape(entry.note)}</textarea></label>
             </div></details>`;
           }).join('')}</div><p class="muted">შენიშვნა: თანხა გაყიდვების კვირეული აღრიცხვიდან ითვლება; თვის საზღვარზე გადასული კვირები ხელით გადაამოწმე. რეალური დასაბეგრი შემოსავალი და გადახდის ვალდებულება RS.ge-ს მონაცემებით გადაამოწმე. გადახდის მონიშვნა მოგებიდან თანხას მეორედ არ აკლებს.</p>`;
       }
@@ -2733,7 +2738,21 @@
           const dateField=field==='declared'?'declaredDate':'paidDate';
           if(value && !row[dateField]) row[dateField]=new Date().toLocaleDateString('en-CA');
         } else row[field]=value;
-        save();
+        // Keep the active form and checkbox DOM in place: rebuilding on each click
+        // made rapid checkbox interactions feel unresponsive and lose focus.
+        save({skipRender:true});
+        const card=document.querySelector(`.tax-card[data-tax-month="${k}"]`);
+        if(card){
+          const badge=card.querySelector('summary .tag');
+          if(badge){const complete=!!row.declared&&!!row.paid;badge.className=`tag ${complete?'ok':'warn'}`;badge.textContent=complete?'✓ დასრულებულია':'შესასრულებელი';}
+          const taxDate=field==='declared'?'declaredDate':field==='paid'?'paidDate':null;
+          if(taxDate){const dateInput=card.querySelector(`input[data-tax-date="${taxDate}"]`);if(dateInput)dateInput.value=row[taxDate]||'';}
+          if(field==='revenue'){
+            const rev=row.revenue==null?taxMonthData(k).estimated:n(row.revenue);
+            const amounts=card.querySelectorAll('.tax-amounts strong');
+            if(amounts.length===2){amounts[0].textContent=money(rev);amounts[1].textContent=money(rev*.01);}
+          }
+        }
       }
       function renderOverview() {
         let s = stats();
