@@ -2493,9 +2493,15 @@
         stockSaleFilter="active";
         applyFinance(row);
       }
-      async function pushFinance(snapshot) {
-        if(financeBusy || financeFailed || financeVersion === null) return;
-        financeLock(true);
+      let pendingTaxSnapshot = null;
+      async function pushFinance(snapshot, options = {}) {
+        if(financeFailed || financeVersion === null) return;
+        if(financeBusy) {
+          if(options.taxOnly) pendingTaxSnapshot = snapshot;
+          return;
+        }
+        if(options.taxOnly) financeBusy = true;
+        else financeLock(true);
         syncStatus("☁ მონაცემები ინახება…");
         try {
           const {data,error} = await financeClient.from("skinsea_finance").update({data:JSON.parse(snapshot),version:financeVersion+1,updated_at:new Date().toISOString()}).eq("id",1).eq("version",financeVersion).select("version").maybeSingle();
@@ -2503,8 +2509,15 @@
           if(!data) throw Error("სხვა მოწყობილობაზე მონაცემები შეიცვალა");
           financeVersion=data.version;
           syncStatus("☁ Supabase — სინქრონიზებულია");
-          financeLock(false);
+          if(options.taxOnly) financeBusy = false;
+          else financeLock(false);
+          if(pendingTaxSnapshot && pendingTaxSnapshot !== snapshot) {
+            const latest = pendingTaxSnapshot;
+            pendingTaxSnapshot = null;
+            void pushFinance(latest, {taxOnly:true});
+          } else pendingTaxSnapshot = null;
         } catch(e) {
+          pendingTaxSnapshot = null;
           financeFailed=true;
           financeLock(false);
           syncStatus("⚠ ცვლილების შენახვა ვერ დადასტურდა: "+e.message);
@@ -2556,7 +2569,7 @@
           redoStack.length = 0;
           lastSavedSnapshot = next;
         }
-        if (financeVersion !== null) void pushFinance(next);
+        if (financeVersion !== null) void pushFinance(next, {taxOnly:!!options.taxOnly});
         else throw Error("Supabase ჯერ არ ჩაიტვირთა");
         if (!options.skipRender) renderAll();
         updateHistoryButtons();
@@ -2727,7 +2740,7 @@
           }).join('')}</div><p class="muted">შენიშვნა: თანხა გაყიდვების კვირეული აღრიცხვიდან ითვლება; თვის საზღვარზე გადასული კვირები ხელით გადაამოწმე. რეალური დასაბეგრი შემოსავალი და გადახდის ვალდებულება RS.ge-ს მონაცემებით გადაამოწმე. გადახდის მონიშვნა მოგებიდან თანხას მეორედ არ აკლებს.</p>`;
       }
       function updateTaxMonth(k,field,value) {
-        if(financeBusy || financeFailed || financeVersion===null) {alert("დაელოდე სინქრონიზაციას");return;}
+        if(financeFailed || financeVersion===null) {alert("დაელოდე სინქრონიზაციას");return;}
         const row=(taxEntries()[k] ||= {});
         if(field==='revenue'||field==='paidAmount') {
           if(value==='') delete row[field];
@@ -2740,7 +2753,7 @@
         } else row[field]=value;
         // Keep the active form and checkbox DOM in place: rebuilding on each click
         // made rapid checkbox interactions feel unresponsive and lose focus.
-        save({skipRender:true});
+        save({skipRender:true,taxOnly:true});
         const card=document.querySelector(`.tax-card[data-tax-month="${k}"]`);
         if(card){
           const badge=card.querySelector('summary .tag');
