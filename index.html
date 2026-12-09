@@ -2445,7 +2445,7 @@
         db.batches.find((x) => x.name === b)?.status || "დაგეგმილი";
       const sold = (i) =>
         Object.values(i.weekly || {}).reduce((a, b) => a + n(b), 0);
-      const remaining = (i) => Math.max(0, 1 - sold(i));
+      const remaining = (i) => Math.max(0, 1 - sold(i) - (i.promoSample ? 1 : 0));
       const received = (i) => status(i.batch) === "მიღებული";
       const profit = (i) => n(i.price) - n(i.cost);
       const undoStack = [],
@@ -3342,10 +3342,11 @@
           <td>${money(i.cost)}</td><td><strong>${money(i.price)}</strong><div><button type="button" class="extra-edit-btn" onclick="openBulkPrice(${idx})">✏️ შეცვლა</button></div></td><td>${money(profit(i))}</td><td class="${sold(i) > 0 ? "sold-positive" : ""}">${sold(i)}</td><td><span class="tag ${remaining(i) ? "ok" : "danger"}">${remaining(i)}</span></td>
           ${headers.map(([key, label], hidx) => (hidx % 2 === 1 ? `<td style="text-align:center"><label class="ad-check"><input type="checkbox" aria-label="${safe(label)} — ჩართულია" ${i.ads?.[key] && !["—", "", "0", "false"].includes(String(i.ads[key]).toLowerCase()) ? "checked" : ""} onchange="toggleStockAd(${idx},'${key}',this.checked)"> ჩართულია</label></td>` : `<td><input type="number" min="0" max="1" step="1" value="${n(i.weekly?.[key])}" onchange="editWeek(${idx},'${key}',this.value)"></td>`)).join("")}
           <td><span class="tag ${status(i.batch) === "მიღებული" ? "ok" : status(i.batch) === "გზაში" ? "warn" : ""}">${safe(i.batch)} · ${safe(status(i.batch))}</span></td>
-          <td><button type="button" class="tiny" onclick="openRowEditor(${idx})">✏️ რედაქტირება</button> <button type="button" class="tiny row-delete" onclick="deleteStockRow(${idx})">🗑 წაშლა</button></td></tr>`,
+          <td><button type="button" class="tiny ${i.promoSample ? "alt" : ""}" onclick="togglePromoSample(${idx})">${i.promoSample ? "↩️ ნიმუშის დაბრუნება" : "🧴 სარეკლამო ნიმუში"}</button> <button type="button" class="tiny" onclick="openRowEditor(${idx})">✏️ რედაქტირება</button> <button type="button" class="tiny row-delete" onclick="deleteStockRow(${idx})">🗑 წაშლა</button></td></tr>`,
             )
             .join("")}</tbody></table></div>
           ${weekButtons}
+          <p class="notice">🧴 სარეკლამო ნიმუში: თითო სტრიქონი = 1 ცალი. ღილაკი მარაგიდან ჩამოწერს 1 ცალს და თვითღირებულებას „ტესტერები და ნიმუშები“ ხარჯებში დაამატებს. Supabase-ის ვებსაიტის Products ცხრილის stock ცალკე გადაამოწმე.</p>
           <p class="muted">გასაყიდი ნაშთი მხოლოდ „მიღებული“ პარტიისთვის არის რეალურად ხელმისაწვდომი. გაყიდვები შეიყვანე შესაბამის კვირის სვეტში.</p>`;
         $("stockSearch").value = previousSearch;
         if ([...$("stockBatch").options].some((o) => o.value === previousBatch))
@@ -3356,6 +3357,29 @@
         setupStockColumns();
       }
 
+      // Promotional sample: one physical inventory row represents one unit.
+      // The cost is booked as an operating expense, never as a sale.
+      function togglePromoSample(idx) {
+        if (financeBusy || financeFailed || financeVersion === null) { alert("დაელოდე სინქრონიზაციას"); return; }
+        const item = db.items[idx];
+        if (!item) return;
+        if (!item.promoSample) {
+          if (sold(item) || !received(item)) { alert("სარეკლამო ნიმუშად მხოლოდ მიღებული, გაუყიდავი პროდუქტი მონიშნე."); return; }
+          if (!confirm(`სარეკლამო ნიმუშად ჩამოვწეროთ 1 ცალი?\n${item.name}\nთვითღირებულება: ${money(item.cost)}\nეს არ ჩაითვლება გაყიდვად.`)) return;
+          const date = new Date().toLocaleDateString('en-CA');
+          const expenseId = Math.max(0, ...db.expenses.map(e => Number(e.id) || 0)) + 1;
+          item.promoSample = { date, expenseId };
+          db.expenses.push({id:expenseId, date, category:"🧴 ტესტერები და ნიმუშები", description:`სარეკლამო ნიმუში • ${item.name} • მარაგის ID ${item.id}`, amount:n(item.cost), promoItemId:item.id});
+        } else {
+          if (!confirm(`გავაუქმოთ სარეკლამო ჩამოწერა?\n${item.name}\nნიმუში ისევ გასაყიდ მარაგში დაბრუნდება.`)) return;
+          const expenseId = item.promoSample.expenseId;
+          const match = db.expenses.find(e => e.id === expenseId && e.promoItemId === item.id);
+          if (!match) { alert("დაკავშირებული ხარჯი ვერ მოიძებნა. მონაცემები არ შეცვლილა."); return; }
+          db.expenses = db.expenses.filter(e => e !== match);
+          delete item.promoSample;
+        }
+        save();
+      }
       let editingRowId = null;
       function openRowEditor(idx) {
         const item = db.items[idx];
@@ -3958,6 +3982,7 @@
       }
       function editExpense(i) {
         const e = db.expenses[i];
+        if (e?.promoItemId != null) { alert("ეს ხარჯი ნიმუშის ჩამოწერასთანაა დაკავშირებული. შეცვალე მარაგის ნიმუშის ღილაკით."); return; }
         if (!e) return;
         const row = document.querySelector(
           `#expenses tbody tr[data-expense-index="${i}"]`,
@@ -4037,6 +4062,7 @@
         }
       }
       function deleteExpense(i) {
+        if (db.expenses[i]?.promoItemId != null) { alert("ეს ხარჯი ნიმუშის ჩამოწერასთანაა დაკავშირებული. გააუქმე მარაგის ნიმუშის ღილაკით."); return; }
         if (confirm("წავშალოთ ეს ხარჯი?")) {
           db.expenses.splice(i, 1);
           save();
