@@ -1526,7 +1526,11 @@
       .tax-dates input{width:100%;min-width:0}.tax-alert{background:#fff2d9;color:#80530e;padding:10px;border-radius:9px;font-size:12px}
       @media(max-width:550px){.tax-amounts strong{font-size:18px}.tax-card-content{padding:5px 14px 14px}}
     </style>
-  </head>
+  
+<style id="skinsea-monthly-report-style">
+.monthly-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px}.monthly-head h2{margin:0;color:#145c78}.monthly-head select{min-width:205px;background:#fff;border:1px solid #a9d8e4;font-weight:750}.monthly-hero{border-radius:19px;padding:24px;background:linear-gradient(125deg,#12516e,#168fa4 70%,#55c6c3);color:white;box-shadow:0 10px 24px #187c9930;margin-bottom:14px}.monthly-hero small{font-weight:750;opacity:.9}.monthly-hero strong{display:block;font-size:clamp(28px,4vw,42px);margin:8px 0;color:white}.monthly-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.monthly-tile{background:#f2fbfd;border:1px solid #c4e7ef;border-radius:14px;padding:15px}.monthly-tile span{display:block;font-size:12px;color:#517483}.monthly-tile strong{display:block;font-size:21px;color:#174f68;margin-top:6px}.monthly-breakdown{margin-top:16px;border-top:1px solid #d7e9ef;padding-top:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 22px}.monthly-breakdown div{display:flex;justify-content:space-between;gap:10px;padding:6px 0}.monthly-breakdown span{color:#527481}.monthly-breakdown strong{color:#173b4b}.monthly-products{margin-top:18px}.monthly-products table{min-width:560px}.monthly-note{margin-top:14px;padding:12px;border-radius:12px;background:#fff6e6;color:#76591e;font-size:12px;line-height:1.6}@media(max-width:700px){.monthly-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.monthly-breakdown{grid-template-columns:1fr}.monthly-head select{width:100%}}
+</style>
+</head>
   <body>
     <header>
       <div class="brand">
@@ -2785,6 +2789,46 @@
           }
         }
       }
+      // Monthly view is read-only and does not change inventory, orders, or financial records.
+      let skinseaSelectedMonth = new Date().toISOString().slice(0,7);
+      function skinseaMonthLabel(key) {
+        const [y,m] = key.split('-').map(Number);
+        return new Date(y,m-1,1).toLocaleDateString('ka-GE',{month:'long',year:'numeric'});
+      }
+      function skinseaMonthlyReport() {
+        const weeks = Array.isArray(db.weeks) ? db.weeks : [];
+        const monthKeys = new Set([new Date().toISOString().slice(0,7)]);
+        weeks.forEach(w => {if(/^\d{4}-\d{2}/.test(w.start||''))monthKeys.add(w.start.slice(0,7));});
+        (db.expenses||[]).forEach(e=>{if(/^\d{4}-\d{2}/.test(e.date||''))monthKeys.add(e.date.slice(0,7));});
+        (window.skinseaCourierEntries||[]).forEach(e=>{if(/^\d{4}-\d{2}/.test(e.date||''))monthKeys.add(e.date.slice(0,7));});
+        const keys=[...monthKeys].sort().reverse();
+        if(!keys.includes(skinseaSelectedMonth))skinseaSelectedMonth=keys[0];
+        const keysByWeek=stockWeekHeaders();
+        let qty=0,revenue=0,cost=0;
+        const products=new Map();
+        let crosses=false;
+        weeks.forEach((w,idx)=>{
+          if(w.start.slice(0,7)!==skinseaSelectedMonth)return;
+          if(w.end.slice(0,7)!==w.start.slice(0,7))crosses=true;
+          const key=keysByWeek[idx*2]?.[0];
+          if(!key)return;
+          db.items.forEach(item=>{
+            const q=n(item.weekly?.[key]);
+            if(q<=0)return;
+            qty+=q;revenue+=q*n(item.price);cost+=q*n(item.cost);
+            const label=item.name||'უსახელო პროდუქტი';
+            const old=products.get(label)||{qty:0,revenue:0};
+            old.qty+=q;old.revenue+=q*n(item.price);products.set(label,old);
+          });
+        });
+        const expenses=(db.expenses||[]).filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
+        const courier=(window.skinseaCourierEntries||[]).filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
+        const tax=revenue*.01,net=revenue-cost-expenses-courier-tax;
+        const options=keys.map(k=>`<option value="${k}" ${k===skinseaSelectedMonth?'selected':''}>${skinseaMonthLabel(k)}</option>`).join('');
+        const rows=[...products.entries()].sort((a,b)=>b[1].qty-a[1].qty).map(([name,d])=>`<tr><td style="white-space:normal">${safe(name)}</td><td>${d.qty}</td><td>${money(d.revenue)}</td></tr>`).join('');
+        const line=(label,value)=>`<div><span>${label}</span><strong>${money(value)}</strong></div>`;
+        return `<div class="panel" id="skinseaMonthlyReport"><div class="monthly-head"><div><h2>📊 თვიური გაყიდვები და მოგება</h2><p class="muted" style="margin:4px 0 0">SKINSEA · თვის ფინანსური შედეგი</p></div><label style="display:grid;gap:5px;font-size:12px;font-weight:700">აირჩიე თვე<select onchange="skinseaSelectedMonth=this.value;renderOverview()">${options}</select></label></div><div class="monthly-hero"><small>✨ სუფთა მოგება / ზარალი</small><strong>${money(net)}</strong><small>გაყიდული საქონლის, საოპერაციო ხარჯების, კურიერისა და 1%-ის შემდეგ</small></div><div class="monthly-tiles"><div class="monthly-tile"><span>💙 შემოსავალი</span><strong>${money(revenue)}</strong></div><div class="monthly-tile"><span>🛍️ გაყიდული ერთეულები</span><strong>${qty}</strong></div><div class="monthly-tile"><span>📦 გაყიდულის თვითღირებულება</span><strong>${money(cost)}</strong></div><div class="monthly-tile"><span>💸 ხარჯები + კურიერი + 1%</span><strong>${money(expenses+courier+tax)}</strong></div></div><div class="monthly-breakdown">${line('შემოსავალი',revenue)}${line('გაყიდულის თვითღირებულება',cost)}${line('საოპერაციო ხარჯები',expenses)}${line('კურიერის ხარჯი',courier)}${line('1%-იანი გადასახადი',tax)}${line('სუფთა მოგება',net)}</div><div class="monthly-products"><h3>ამ თვეში გაყიდული პროდუქტები</h3><div class="scroll"><table><thead><tr><th>პროდუქტი</th><th>ცალი</th><th>შემოსავალი</th></tr></thead><tbody>${rows||'<tr><td colspan="3">ამ თვეში გაყიდვები არ არის დაფიქსირებული.</td></tr>'}</tbody></table></div></div><div class="monthly-note">⚠️ გაყიდვების თვე განისაზღვრება მარაგის კვირის <b>დაწყების თარიღით</b>. თუ კვირა ორ თვეს მოიცავს, ამ კვირის გაყიდვები სრულად პირველ თვეს მიეკუთვნება${crosses?' — არჩეულ თვეში ასეთი კვირაც არის.':''}. ზუსტი კალენდარული თვიური ანგარიში საჭიროებს თითოეული გაყიდვის თარიღს. ხარჯები და კურიერი კი მათი რეალური თარიღით ითვლება. შეკვეთების რაოდენობა არ ჩანს, რადგან მარაგის გაყიდვების ჩანაწერებთან შეკვეთების საიმედო მიბმა ჯერ არ გვაქვს.</div></div>`;
+      }
       function renderOverview() {
         let s = stats();
         let counts = {};
@@ -2795,7 +2839,7 @@
         const metric = (name, val, sub = "", extraClass = "") =>
           `<div class="metric ${extraClass}"><span>${name}</span><strong>${val}</strong><span>${sub}</span></div>`;
         $("overview").innerHTML =
-          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("მთლიანი მოგება", money(s.revenue - s.cost))}${metric("✨ მოგება გაყიდვიდან", money(s.revenue - s.cost - s.courierCosts - s.tax), "კურიერისა და 1%-ის გამოკლებით", "sales-profit-highlight")}${metric("სხვა საოპერაციო ხარჯები", money(s.expenses))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("მცირე ბიზნესის გადასახადი (1%)", money(s.tax))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
+          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div>${skinseaMonthlyReport()}<div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("მთლიანი მოგება", money(s.revenue - s.cost))}${metric("✨ მოგება გაყიდვიდან", money(s.revenue - s.cost - s.courierCosts - s.tax), "კურიერისა და 1%-ის გამოკლებით", "sales-profit-highlight")}${metric("სხვა საოპერაციო ხარჯები", money(s.expenses))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("მცირე ბიზნესის გადასახადი (1%)", money(s.tax))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
       }
       const PRODUCT_PALETTE = [
         ["#DDEEF9", "#5294C4"],
