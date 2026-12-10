@@ -2172,7 +2172,7 @@
       <div class="extra-dialog">
         <h2 id="priceBulkTitle">💰 გასაყიდი ფასის შეცვლა</h2>
         <p id="priceBulkName" class="muted"></p>
-        <form onsubmit="saveBulkPrice(event)">
+        <form onsubmit="event.preventDefault()">
           <label
             >გასაყიდი ფასი (₾) — ერთ ცალზე
             <input
@@ -2194,7 +2194,7 @@
           <div class="actions">
             <button type="button" class="alt" onclick="closeBulkPrice()">
               გაუქმება</button
-            ><button type="submit">💾 ცვლილების შენახვა</button>
+            ><button type="button" onclick="saveBulkPrice(event)">💾 ცვლილების შენახვა</button>
           </div>
         </form>
       </div>
@@ -3704,6 +3704,7 @@
         updateBulkPriceCount();
         $("priceBulkModal").classList.remove("hidden");
         $("priceBulkAmount").focus();
+        $("priceBulkAmount").select();
       }
       function closeBulkPrice() {
         $("priceBulkModal").classList.add("hidden");
@@ -3729,9 +3730,7 @@
       document
         .querySelectorAll('input[name="priceScope"]')
         .forEach((el) => el.addEventListener("change", updateBulkPriceCount));
-      $("priceBulkModal").addEventListener("click", (e) => {
-        if (e.target === $("priceBulkModal")) closeBulkPrice();
-      });
+      // Price editor closes only through its explicit action buttons.
       function saveBulkPrice(ev) {
         ev.preventDefault();
         const selected = db.items.find((x) => x.id === bulkPriceId);
