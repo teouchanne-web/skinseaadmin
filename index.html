@@ -2670,7 +2670,7 @@
           const availableCents = Math.round(restockBalance() * 100);
           const date = form.elements.date.value;
           const note = form.elements.note.value.trim();
-          if (!Number.isFinite(amount) || cents <= 0 || Math.abs(amount*100-cents) > 0.0001 || cents > availableCents || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !note) {
+          if (!Number.isFinite(amount) || cents <= 0 || Math.abs(amount*100-cents) > 0.0001 || cents > availableCents || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !note) {
             alert("შეამოწმე თანხა, თარიღი და შენიშვნა."); return;
           }
           if (!Array.isArray(db.restockUses)) db.restockUses = [];
