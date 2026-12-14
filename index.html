@@ -2451,6 +2451,8 @@
         db.batches.find((x) => x.name === b)?.status || "დაგეგმილი";
       const sold = (i) =>
         Object.values(i.weekly || {}).reduce((a, b) => a + n(b), 0);
+      const operatingExpenses = () => db.expenses.filter(e => !e.personalUse);
+      const personalExpenses = () => db.expenses.filter(e => e.personalUse);
       const remaining = (i) => Math.max(0, 1 - sold(i) - (i.promoSample ? 1 : 0));
       const received = (i) => status(i.batch) === "მიღებული";
       const profit = (i) => n(i.price) - n(i.cost);
@@ -2619,7 +2621,7 @@
           revenue += q * n(i.price);
           cost += q * n(i.cost);
         }
-        const expenses = db.expenses.reduce((a, e) => a + n(e.amount), 0);
+        const expenses = operatingExpenses().reduce((a, e) => a + n(e.amount), 0);
         const courierCosts = Number(window.skinseaCourierCosts || 0);
         return {
           sales,
@@ -2823,7 +2825,7 @@
             old.qty+=q;old.revenue+=q*n(item.price);products.set(label,old);
           });
         });
-        const expenses=(db.expenses||[]).filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
+        const expenses=operatingExpenses().filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
         const courier=(window.skinseaCourierEntries||[]).filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
         const tax=revenue*.01,net=revenue-cost-expenses-courier-tax;
         const options=keys.map(k=>`<option value="${k}" ${k===skinseaSelectedMonth?'selected':''}>${skinseaMonthLabel(k)}</option>`).join('');
@@ -2846,7 +2848,7 @@
         const metric = (name, val, sub = "", extraClass = "") =>
           `<div class="metric ${extraClass}"><span>${name}</span><strong>${val}</strong><span>${sub}</span></div>`;
         $("overview").innerHTML =
-          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("მთლიანი მოგება", money(s.revenue - s.cost))}${metric("✨ მოგება გაყიდვიდან", money(s.revenue - s.cost - s.courierCosts - s.tax), "კურიერისა და 1%-ის გამოკლებით", "sales-profit-highlight")}${metric("სხვა საოპერაციო ხარჯები", money(s.expenses))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("მცირე ბიზნესის გადასახადი (1%)", money(s.tax))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
+          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("მთლიანი მოგება", money(s.revenue - s.cost))}${metric("✨ მოგება გაყიდვიდან", money(s.revenue - s.cost - s.courierCosts - s.tax), "კურიერისა და 1%-ის გამოკლებით", "sales-profit-highlight")}${metric("სხვა საოპერაციო ხარჯები", money(s.expenses))}${metric("პირადი მოხმარება", money(personalExpenses().reduce((a,e)=>a+n(e.amount),0)), "საოპერაციო ხარჯების გარეშე")}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("მცირე ბიზნესის გადასახადი (1%)", money(s.tax))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
       }
       const PRODUCT_PALETTE = [
         ["#DDEEF9", "#5294C4"],
@@ -3393,7 +3395,7 @@
           <td>${money(i.cost)}</td><td><strong>${money(i.price)}</strong><div><button type="button" class="extra-edit-btn" onclick="openBulkPrice(${idx})">✏️ შეცვლა</button></div></td><td>${money(profit(i))}</td><td class="${sold(i) > 0 ? "sold-positive" : ""}">${sold(i)}</td><td><span class="tag ${remaining(i) ? "ok" : "danger"}">${remaining(i)}</span></td>
           ${headers.map(([key, label], hidx) => (hidx % 2 === 1 ? `<td style="text-align:center"><label class="ad-check"><input type="checkbox" aria-label="${safe(label)} — ჩართულია" ${i.ads?.[key] && !["—", "", "0", "false"].includes(String(i.ads[key]).toLowerCase()) ? "checked" : ""} onchange="toggleStockAd(${idx},'${key}',this.checked)"> ჩართულია</label></td>` : `<td><input type="number" min="0" max="1" step="1" value="${n(i.weekly?.[key])}" onchange="editWeek(${idx},'${key}',this.value)"></td>`)).join("")}
           <td><span class="tag ${status(i.batch) === "მიღებული" ? "ok" : status(i.batch) === "გზაში" ? "warn" : ""}">${safe(i.batch)} · ${safe(status(i.batch))}</span></td>
-          <td><button type="button" class="tiny ${i.promoSample ? "alt" : ""}" onclick="togglePromoSample(${idx})">${i.promoSample ? "↩️ ნიმუშის დაბრუნება" : "🧴 სარეკლამო ნიმუში"}</button> <button type="button" class="tiny" onclick="openRowEditor(${idx})">✏️ რედაქტირება</button> <button type="button" class="tiny row-delete" onclick="deleteStockRow(${idx})">🗑 წაშლა</button></td></tr>`,
+          <td><button type="button" class="tiny ${i.promoSample ? "alt" : ""}" onclick="togglePromoSample(${idx})">${i.promoSample ? "↩️ ჩამოწერის გაუქმება" : "🧴 სარეკლამო ნიმუში"}</button> <button type="button" class="tiny alt" onclick="markPersonal(${idx})">${i.promoSample?.personalUse ? "👤 პირადი მოხმარება ✓" : "👤 პირად მოხმარებაში"}</button> <button type="button" class="tiny" onclick="openRowEditor(${idx})">✏️ რედაქტირება</button> <button type="button" class="tiny row-delete" onclick="deleteStockRow(${idx})">🗑 წაშლა</button></td></tr>`,
             )
             .join("")}</tbody></table></div>
           ${weekButtons}
@@ -3429,6 +3431,22 @@
           db.expenses = db.expenses.filter(e => e !== match);
           delete item.promoSample;
         }
+        save();
+      }
+      function markPersonal(idx) {
+        if (financeBusy || financeFailed || financeVersion === null) { alert("დაელოდე სინქრონიზაციას"); return; }
+        const item = db.items[idx];
+        if (!item || sold(item) || !received(item)) { alert("მხოლოდ მიღებული, გაუყიდავი პროდუქტი"); return; }
+        if (item.promoSample?.personalUse) return;
+        const existing = item.promoSample ? db.expenses.find(e => e.id === item.promoSample.expenseId && e.promoItemId === item.id) : null;
+        if (item.promoSample && !existing) { alert("დაკავშირებული ჩანაწერი ვერ მოიძებნა"); return; }
+        if (!confirm(`პირად მოხმარებაში გადავიტანოთ?\n${item.name}\n${money(existing ? existing.amount : item.cost)}`)) return;
+        const date = existing?.date || new Date().toLocaleDateString('en-CA');
+        const id = existing?.id ?? Math.max(0, ...db.expenses.map(e=>Number(e.id)||0))+1;
+        const entry = existing || {id,date,amount:n(item.cost),promoItemId:item.id};
+        Object.assign(entry,{personalUse:true,category:"პირადი მოხმარება",description:`პირადი მოხმარება • ${item.name} • მარაგის ID ${item.id}`});
+        if (!existing) db.expenses.push(entry);
+        item.promoSample = {date,expenseId:id,personalUse:true};
         save();
       }
       let editingRowId = null;
@@ -3857,7 +3875,7 @@
           let quantity = soldItems.length,
             rev = soldItems.reduce((a, i) => a + n(i.price), 0),
             cost = soldItems.reduce((a, i) => a + n(i.cost), 0),
-            expense = db.expenses
+            expense = operatingExpenses()
               .filter((e) => e.date >= w.start && e.date <= w.end)
               .reduce((a, e) => a + n(e.amount), 0);
           const courier = (window.skinseaCourierEntries || [])
@@ -3917,7 +3935,7 @@
         );
         // Expenses outside every configured reporting week are still real costs.
         // Keep weekly figures unchanged and show these costs in a separate reconciliation row.
-        const unmatchedExpenses = db.expenses.filter(
+        const unmatchedExpenses = operatingExpenses().filter(
           (e) => !rows.some((w) => e.date >= w.start && e.date <= w.end),
         );
         const unmatchedExpenseTotal = unmatchedExpenses.reduce(
@@ -3991,7 +4009,7 @@
       }
       function renderExpenses() {
         const categories = [...EXPENSE_CATEGORIES];
-        db.expenses.forEach((e) => {
+        operatingExpenses().forEach((e) => {
           if (e.category && !categories.includes(e.category))
             categories.push(e.category);
         });
@@ -3999,19 +4017,19 @@
           .map((e, i) => ({ e, i }))
           .filter(
             ({ e }) =>
-              expenseFilter === "ყველა" ||
-              (e.category || "🛠️ სხვა ხარჯები") === expenseFilter,
+              !e.personalUse && (expenseFilter === "ყველა" ||
+              (e.category || "🛠️ სხვა ხარჯები") === expenseFilter),
           );
-        const total = db.expenses.reduce((sum, e) => sum + n(e.amount), 0);
+        const total = operatingExpenses().reduce((sum, e) => sum + n(e.amount), 0);
         const subtotal = filtered.reduce((sum, { e }) => sum + n(e.amount), 0);
         const categoryTotals = categories.map((c) => ({
           category: c,
-          amount: db.expenses
+          amount: operatingExpenses()
             .filter((e) => (e.category || "🛠️ სხვა ხარჯები") === c)
             .reduce((sum, e) => sum + n(e.amount), 0),
         }));
         $("expenses").innerHTML = `
-          <h1>ხარჯები 🩵</h1>
+          <h1>ხარჯები 🩵</h1><div class="panel scroll"><h2>პირადი მოხმარება — ${money(personalExpenses().reduce((a,e)=>a+n(e.amount),0))}</h2><table><thead><tr><th>თარიღი</th><th>აღწერა</th><th>თვითღირებულება</th></tr></thead><tbody>${personalExpenses().map(e=>`<tr><td>${safe(dateDisplay(e.date))}</td><td>${safe(e.description)}</td><td>${money(e.amount)}</td></tr>`).join("")}</tbody></table></div>
           <div class="panel"><h2>ახალი ხარჯი</h2><form class="formline" onsubmit="addExpense(event)">
             <label>თარიღი<input id="exDate" type="text" inputmode="numeric" placeholder="დდ.თთ.წწწწ" pattern="[0-9]{2}\.[0-9]{2}\.[0-9]{4}" required></label>
             <label>კატეგორია<select id="exCat" required>${expenseCategoryOptions("🛠️ სხვა ხარჯები")}</select></label>
@@ -4515,7 +4533,7 @@
             name: "ხარჯები",
             rows: [
               ["თარიღი", "კატეგორია", "აღწერა", "თანხა ₾"],
-              ...db.expenses.map((e) => [
+              ...operatingExpenses().map((e) => [
                 e.date,
                 e.category,
                 e.description || "",
@@ -4524,6 +4542,7 @@
             ],
           },
         ];
+        sheets.push({name:"პირადი მოხმარება",rows:[["თარიღი","აღწერა","თვითღირებულება ₾"],...personalExpenses().map(e=>[e.date,e.description,n(e.amount)])]});
         const worksheetXml = (rows) => {
           const width = Math.max(1, ...rows.map((r) => r.length));
           const columns = Array.from(
