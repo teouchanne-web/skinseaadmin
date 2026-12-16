@@ -5819,7 +5819,28 @@
 SKINSEA 🌊`,
           ],
         ];
+        const englishDefaults = [
+          `To place an order, please send us the following details: 💙
+
+👤 Full name:
+📞 Contact phone number:
+📍 Delivery address (city/town or village, street, building, apartment):
+🛍️ Product(s) and quantity:
+
+Once we receive your details, we will confirm your order, delivery fee, and payment options. 🌊`,
+          `Hello! 💙
+
+We would like to let you know that your order No.                   has been handed over to the courier service. 🚚
+
+The courier will contact you when delivering your order.
+
+Thank you for choosing SKINSEA! 🌸
+SKINSEA 🌊`,
+        ];
         const key = "skinsea_message_templates_v1";
+        const englishKey = "skinsea_message_templates_en_v1";
+        let savedEnglish = {};
+        try { savedEnglish = JSON.parse(localStorage.getItem(englishKey) || "{}") || {}; } catch {}
         let saved = {};
         try {
           saved = JSON.parse(localStorage.getItem(key) || "{}") || {};
@@ -5830,6 +5851,7 @@ SKINSEA 🌊`,
           const card = document.createElement("div");
           card.style.cssText =
             "background:#f0faff;border:1px solid #c5e4ee;border-radius:14px;padding:16px;min-width:0";
+          let language = "ka";
           const heading = document.createElement("h3");
           heading.textContent = title;
           card.append(heading);
@@ -5841,6 +5863,17 @@ SKINSEA 🌊`,
           area.style.cssText =
             "width:100%;box-sizing:border-box;resize:vertical;line-height:1.6;padding:12px;border:1px solid #c5dce5;border-radius:10px;background:white;color:#16394a;font:inherit;";
           card.append(area);
+          const languageRow = document.createElement("div");
+          languageRow.style.cssText = "display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:10px";
+          const languageLabel = document.createElement("label");
+          languageLabel.textContent = "🌐 შაბლონის ენა:";
+          languageLabel.style.cssText = "font-weight:700;font-size:12px;margin:0";
+          const languageSelect = document.createElement("select");
+          languageSelect.setAttribute("aria-label", title + " — ენა");
+          languageSelect.style.cssText = "width:auto;min-width:145px;padding:9px;border-radius:9px";
+          languageSelect.innerHTML = '<option value="ka">🇬🇪 ქართული</option><option value="en">🇬🇧 English</option>';
+          languageRow.append(languageLabel, languageSelect);
+          card.append(languageRow);
           const controls = document.createElement("div");
           controls.style.cssText =
             "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
@@ -5868,12 +5901,21 @@ SKINSEA 🌊`,
               }
             }
           });
+          const getValue = (lang) => lang === "en"
+            ? (typeof savedEnglish[i] === "string" ? savedEnglish[i] : englishDefaults[i])
+            : (typeof saved[i] === "string" ? saved[i] : initial);
+          languageSelect.addEventListener("change", () => {
+            language = languageSelect.value;
+            area.value = getValue(language);
+            status.textContent = "";
+          });
           let previous = area.value;
           const edit = btn("✏️ რედაქტირება", () => {
             previous = area.value;
             area.readOnly = false;
             edit.hidden = true;
             copy.hidden = true;
+            languageSelect.disabled = true;
             save.hidden = false;
             cancel.hidden = false;
             area.focus();
@@ -5882,14 +5924,21 @@ SKINSEA 🌊`,
             area.readOnly = true;
             edit.hidden = false;
             copy.hidden = false;
+            languageSelect.disabled = false;
             save.hidden = true;
             cancel.hidden = true;
           }
           const save = btn("💾 შენახვა", () => {
             try {
-              const next = { ...saved, [i]: area.value };
-              localStorage.setItem(key, JSON.stringify(next));
-              saved = next;
+              if (language === "en") {
+                const next = { ...savedEnglish, [i]: area.value };
+                localStorage.setItem(englishKey, JSON.stringify(next));
+                savedEnglish = next;
+              } else {
+                const next = { ...saved, [i]: area.value };
+                localStorage.setItem(key, JSON.stringify(next));
+                saved = next;
+              }
               close();
               status.textContent = "✓ შაბლონი შენახულია";
             } catch {
