@@ -2851,6 +2851,36 @@
       function renderOverview() {
         renderMonthlyTab();
         let s = stats();
+        // Monthly dashboard figures use the same week/date allocation as the monthly report.
+        // Lifetime inventory and restocking balances remain unchanged.
+        const overviewMonth = new Date().toLocaleDateString('en-CA').slice(0, 7);
+        const overviewWeekKeys = stockWeekHeaders();
+        let monthSales = 0, monthRevenue = 0, monthCost = 0;
+        (db.weeks || []).forEach((week, index) => {
+          if (String(week.start || '').slice(0, 7) !== overviewMonth) return;
+          const weekKey = overviewWeekKeys[index * 2]?.[0];
+          if (!weekKey) return;
+          db.items.forEach(item => {
+            const qty = n(item.weekly?.[weekKey]);
+            if (qty <= 0) return;
+            monthSales += qty;
+            monthRevenue += qty * n(item.price);
+            monthCost += qty * n(item.cost);
+          });
+        });
+        const monthExpenses = operatingExpenses()
+          .filter(e => String(e.date || '').slice(0, 7) === overviewMonth)
+          .reduce((total, e) => total + n(e.amount), 0);
+        const monthCourier = (window.skinseaCourierEntries || [])
+          .filter(e => String(e.date || '').slice(0, 7) === overviewMonth)
+          .reduce((total, e) => total + n(e.amount), 0);
+        const monthTax = monthRevenue * 0.01;
+        const m = {
+          sales: monthSales, revenue: monthRevenue, cost: monthCost,
+          expenses: monthExpenses, courierCosts: monthCourier, tax: monthTax,
+          net: monthRevenue - monthCost - monthExpenses - monthCourier - monthTax
+        };
+        const monthTitle = skinseaMonthLabel(overviewMonth);
         let counts = {};
         for (const i of db.items) {
           let st = status(i.batch);
@@ -2859,7 +2889,7 @@
         const metric = (name, val, sub = "", extraClass = "") =>
           `<div class="metric ${extraClass}"><span>${name}</span><strong>${val}</strong><span>${sub}</span></div>`;
         $("overview").innerHTML =
-          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("სულ გაყიდული", s.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(s.revenue))}${metric("გაყიდულის თვითღირებულება", money(s.cost))}${metric("სხვა ხარჯები + 1%", money(s.expenses + s.tax))}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი", money(restockBalance()))}${metric("მთლიანი მოგება", money(s.revenue - s.cost))}${metric("✨ მოგება გაყიდვიდან", money(s.revenue - s.cost - s.courierCosts - s.tax), "კურიერისა და 1%-ის გამოკლებით", "sales-profit-highlight")}${metric("სხვა საოპერაციო ხარჯები", money(s.expenses))}${metric("პირადი მოხმარება", money(personalExpenses().reduce((a,e)=>a+n(e.amount),0)), "საოპერაციო ხარჯების გარეშე")}${metric("კურიერის ხარჯები", money(s.courierCosts))}${metric("მცირე ბიზნესის გადასახადი (1%)", money(s.tax))}${metric("სუფთა მოგება / ზარალი", money(s.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
+          `<h1>SKINSEA • მიმოხილვა 🌊</h1><p class="muted"><b>მიმდინარე თვის ფინანსები: ${monthTitle}</b> · მარაგის რაოდენობები და რეზერვი მთლიანი პერიოდიდანაა.</p><p class="muted">კურიერის ხარჯი ითვლება დადასტურებულ, გაგზავნილ და მიწოდებულ შეკვეთებზე; მუშავდება/გაუქმებული არ ითვლება. კურიერის ხარჯი ცალკე აღარ შეიტანო „სხვა ხარჯებში“.</p><p class="muted">Excel-ის სტრუქტურაზე დაფუძნებული ფინანსური და სასაწყობო სისტემა</p><div class="cards">${metric("მიღებული მარაგი", counts["მიღებული"] || 0, "ცალი")}${metric("გზაში", counts["გზაში"] || 0, "ცალი")}${metric("დაგეგმილი", counts["დაგეგმილი"] || 0, "ცალი")}${metric("ამ თვეში გაყიდული", m.sales, "ცალი")}${metric("გაყიდვებიდან შემოსავალი", money(m.revenue))}${metric("გაყიდულის თვითღირებულება", money(m.cost))}${metric("სხვა ხარჯები + 1%", money(m.expenses + m.tax))}${metric("კურიერის ხარჯები", money(m.courierCosts))}${metric("ამ თვის სუფთა მოგება / ზარალი", money(m.net))}</div><div class="panel"><h2>თანხების გამიჯვნა</h2><div class="cards">${metric("მარაგისთვის ხელმისაწვდომი (სულ)", money(restockBalance()))}${metric("ამ თვის მთლიანი მოგება", money(m.revenue - m.cost))}${metric("✨ მოგება გაყიდვიდან", money(m.revenue - m.cost - m.courierCosts - m.tax), "კურიერისა და 1%-ის გამოკლებით", "sales-profit-highlight")}${metric("ამ თვის საოპერაციო ხარჯები", money(m.expenses))}${metric("პირადი მოხმარება", money(personalExpenses().reduce((a,e)=>a+n(e.amount),0)), "საოპერაციო ხარჯების გარეშე")}${metric("კურიერის ხარჯები", money(m.courierCosts))}${metric("მცირე ბიზნესის გადასახადი (1%)", money(m.tax))}${metric("ამ თვის სუფთა მოგება / ზარალი", money(m.net))}</div><div style="margin-top:14px" class="flex"><div class="muted">დაგროვილი: ${money(s.cost)} · გამოყენებული: ${money(restockSpent())}</div><button type="button" onclick="openRestockModal()">💳 მარაგის თანხის გამოყენება</button></div><div id="restockHistory" style="margin-top:12px">${renderRestockHistory()}</div></div><div class="panel"><h2>მარაგის ღირებულება სტატუსის მიხედვით</h2><div class="cards">${["მიღებული", "გზაში", "დაგეგმილი", "შეკვეთილი"].map((st) => metric(st === "გზაში" ? "გზაში — სავარაუდო თვითღირებულება" : st, money(db.items.filter((i) => status(i.batch) === st).reduce((a, i) => a + remaining(i) * n(i.cost), 0)))).join("")}</div></div>`;
       }
       const PRODUCT_PALETTE = [
         ["#DDEEF9", "#5294C4"],
