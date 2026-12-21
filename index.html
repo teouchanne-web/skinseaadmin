@@ -4438,9 +4438,26 @@
         Object.keys(item.weekly||{}).forEach(k=>{item.weekly[k]=0;}); save();
       }
       function batchFullySold(b) { const items=db.items.filter(i=>i.batch===b.name); return b.status==="მიღებული" && items.length>0 && items.every(i=>remaining(i)===0); }
+      // Read-only reconciliation: compares batch purchase total with item-level costs.
+      function batchReconciliation(b) {
+        const items = db.items.filter(i => i.batch === b.name);
+        const initial = (n(b.purchase) + n(b.extra)) * n(b.rate);
+        const allocated = items.reduce((sum, i) => sum + n(i.cost), 0);
+        const soldCost = items.reduce((sum, i) => sum + Math.min(1, sold(i)) * n(i.cost), 0);
+        const personalCost = items.reduce((sum, i) => sum + (i.promoSample?.personalUse ? n(i.cost) : 0), 0);
+        const sampleCost = items.reduce((sum, i) => sum + (i.promoSample && !i.promoSample.personalUse ? n(i.cost) : 0), 0);
+        const inStock = items.reduce((sum, i) => sum + remaining(i) * n(i.cost), 0);
+        const difference = initial - allocated;
+        return { initial, allocated, soldCost, personalCost, sampleCost, inStock, difference, itemCount: items.length };
+      }
       function renderBatches() {
-        $("batches").innerHTML =
-          `<div class="flex"><h1>შესყიდვების ხარჯების მართვა</h1><button type="button" onclick="openBatchModal()">➕ ახალი პარტია</button></div><div class="panel scroll"><table><thead><tr>${["პარტია", "მომწოდებელი", "შესყიდვის ჯამი (₾/$)", "დამატებითი ხარჯი (₾/$)", "კურსი ₾/ვალუტა", "შენიშვნა", "სტატუსი", "სრული ღირებულება ₾", "მოქმედება"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${db.batches.map((b, i) => `<tr><td><b>${safe(b.name)}</b> <span class="tag">${batchCurrency(b) === "GEL" ? "₾ GEL" : "$ USD"}</span>${batchFullySold(b)?' <span class="tag ok">სრულად გაყიდული</span>':""}</td><td><select onchange="changeBatchSupplier(${i},this.value)">${supplierOptions(b.supplier || "")}</select></td>${["purchase", "extra", "rate"].map((k) => `<td><input type="number" step="0.01" value="${n(b[k])}" onchange="editBatch(${i},'${k}',this.value)" ${k === "rate" && batchCurrency(b) === "GEL" ? "readonly" : ""}></td>`).join("")}<td>${safe(b.note)}${batchExpenseEditor(i)}</td><td><select onchange="editBatch(${i},'status',this.value)">${["დაგეგმილი", "შეკვეთილი", "გზაში", "მიღებული"].map((st) => `<option ${st === b.status ? "selected" : ""}>${st}</option>`).join("")}</select></td><td><b>${money((n(b.purchase) + n(b.extra)) * n(b.rate))}</b></td><td><button type="button" class="row-delete tiny" onclick="deleteBatch(${i})">🗑 წაშლა</button></td></tr>`).join("")}</tbody></table></div><div class="notice">სტატუსის შეცვლა ცვლის მარაგის ხელმისაწვდომობას, მაგრამ არ ცვლის წარსულში დაფიქსირებულ გაყიდვებს.</div>`;
+        const heads = ["პარტია", "მომწოდებელი", "შესყიდვის ჯამი (₾/$)", "დამატებითი ხარჯი (₾/$)", "კურსი ₾/ვალუტა", "შენიშვნა", "სტატუსი", "სრული ღირებულება ₾", "პროდუქტებზე განაწილებული ₾", "გაყიდული ₾", "პირადი ₾", "ნიმუშები ₾", "დარჩენილი მარაგი ₾", "სხვაობა ₾", "მოქმედება"];
+        const rows = db.batches.map((b, i) => {
+          const r = batchReconciliation(b);
+          const discrepancy = Math.abs(r.difference) > 0.011;
+          return `<tr><td><b>${safe(b.name)}</b> <span class="tag">${batchCurrency(b) === "GEL" ? "₾ GEL" : "$ USD"}</span>${batchFullySold(b)?' <span class="tag ok">სრულად გაყიდული</span>':""}</td><td><select onchange="changeBatchSupplier(${i},this.value)">${supplierOptions(b.supplier || "")}</select></td>${["purchase", "extra", "rate"].map(k => `<td><input type="number" step="0.01" value="${n(b[k])}" onchange="editBatch(${i},'${k}',this.value)" ${k === "rate" && batchCurrency(b) === "GEL" ? "readonly" : ""}></td>`).join("")}<td>${safe(b.note)}${batchExpenseEditor(i)}</td><td><select onchange="editBatch(${i},'status',this.value)">${["დაგეგმილი", "შეკვეთილი", "გზაში", "მიღებული"].map(st => `<option ${st === b.status ? "selected" : ""}>${st}</option>`).join("")}</select></td><td><b>${money(r.initial)}</b></td><td>${money(r.allocated)}</td><td>${money(r.soldCost)}</td><td>${money(r.personalCost)}</td><td>${money(r.sampleCost)}</td><td><b>${money(r.inStock)}</b></td><td><span class="tag ${discrepancy ? "danger" : "ok"}" title="პარტიის სრული ღირებულება − პროდუქტებზე განაწილებული თვითღირებულება">${money(r.difference)}</span></td><td><button type="button" class="row-delete tiny" onclick="deleteBatch(${i})">🗑 წაშლა</button></td></tr>`;
+        }).join("");
+        $("batches").innerHTML = `<div class="flex"><h1>შესყიდვების ხარჯების მართვა</h1><button type="button" onclick="openBatchModal()">➕ ახალი პარტია</button></div><div class="panel scroll"><table><thead><tr>${heads.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div><div class="notice"><b>პარტიის შემოწმება:</b> სრული ღირებულება უნდა ემთხვეოდეს პროდუქტებზე განაწილებულ თვითღირებულებას (დამრგვალების მცირე სხვაობის გარდა). გაყიდული, პირადი, ნიმუშები და დარჩენილი მარაგი ამ განაწილებული თანხის ნაწილებია. წითელი „სხვაობა“ ნიშნავს, რომ შესყიდვის თანხა და პროდუქტების თვითღირებულებები არ არის შეჯერებული; არაფერი იცვლება ავტომატურად. სტატუსის შეცვლა ცვლის მარაგის ხელმისაწვდომობას, მაგრამ არ ცვლის წარსულ გაყიდვებს.</div>`;
       }
       document.addEventListener(
         "toggle",
