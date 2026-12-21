@@ -1964,7 +1964,7 @@
                 pattern="[0-9]{2}\.[0-9]{2}\.[0-9]{4}"
                 title="მაგ.: 30.11.2027" /></label
             ><label
-              >შესყიდვის ფასი ($) / ცალი *<input
+              ><span id="npPurchaseLabel">შესყიდვის ფასი ($) / ცალი *</span><input
                 id="npPurchase"
                 type="number"
                 required
@@ -1972,7 +1972,7 @@
                 step="0.01"
                 value="0" /></label
             ><label
-              >დამატებითი ხარჯი ($) / ცალი (არასავალდებულო)<input
+              ><span id="npExtraLabel">დამატებითი ხარჯი ($) / ცალი (არასავალდებულო)</span><input
                 id="npExtra"
                 type="number"
                 min="0"
@@ -2051,8 +2051,9 @@
               <input id="nbSupplierOther" class="hidden" maxlength="120"
                 placeholder="შეიყვანე მომწოდებლის სახელი" style="margin-top:7px;width:100%" />
             </label>
+            <label>ვალუტა<select id="nbCurrency" onchange="updateNewBatchCurrency()"><option value="USD">USD ($) — საერთაშორისო</option><option value="GEL">GEL (₾) — ადგილობრივი</option></select></label>
             <label
-              >შესყიდვის ჯამი ($)<input
+              ><span id="nbPurchaseLabel">შესყიდვის ჯამი ($)</span><input
                 id="nbPurchase"
                 type="number"
                 min="0"
@@ -2062,7 +2063,7 @@
             /></label>
 
             <label
-              >დამატებითი ხარჯი ($)<input
+              ><span id="nbExtraLabel">დამატებითი ხარჯი ($)</span><input
                 id="nbExtra"
                 type="number"
                 min="0"
@@ -4200,9 +4201,27 @@
         db.batches[i].supplier = value;
         save();
       }
+      function batchCurrency(b) { return b?.currency === "GEL" ? "GEL" : "USD"; }
+      function updateNewBatchCurrency() {
+        const gel = $("nbCurrency").value === "GEL";
+        $("nbPurchaseLabel").textContent = `შესყიდვის ჯამი (${gel ? "₾" : "$"})`;
+        $("nbExtraLabel").textContent = `დამატებითი ხარჯი (${gel ? "₾" : "$"})`;
+        $("nbRate").value = gel ? "1" : "2.65";
+        $("nbRate").readOnly = gel;
+      }
+      function syncProductBatchCurrency() {
+        const b = db.batches.find(x => x.name === $("npBatch").value);
+        const gel = batchCurrency(b) === "GEL";
+        $("npPurchaseLabel").textContent = `შესყიდვის ფასი (${gel ? "₾" : "$"}) / ცალი *`;
+        $("npExtraLabel").textContent = `დამატებითი ხარჯი (${gel ? "₾" : "$"}) / ცალი (არასავალდებულო)`;
+        $("npRate").value = gel ? "1" : String(n(b?.rate) || 2.65);
+        $("npRate").readOnly = gel;
+        updateNewColorPreview();
+      }
       function openBatchModal() {
         $("newBatchForm").reset();
         updateNewSupplierOptions();
+        updateNewBatchCurrency();
         const idx = db.batches.length;
         $("nbName").value =
           (GEORGIAN_ORDINALS[idx] || `${idx + 1}-ე`) + " პარტია";
@@ -4240,7 +4259,8 @@
           name,
           purchase,
           extra,
-          rate,
+          rate: $("nbCurrency").value === "GEL" ? 1 : rate,
+          currency: $("nbCurrency").value,
           note: $("nbNote").value.trim(),
           supplier: $("nbSupplier").value === "__other__"
             ? $("nbSupplierOther").value.trim()
@@ -4390,7 +4410,7 @@
       function batchFullySold(b) { const items=db.items.filter(i=>i.batch===b.name); return b.status==="მიღებული" && items.length>0 && items.every(i=>remaining(i)===0); }
       function renderBatches() {
         $("batches").innerHTML =
-          `<div class="flex"><h1>შესყიდვების ხარჯების მართვა</h1><button type="button" onclick="openBatchModal()">➕ ახალი პარტია</button></div><div class="panel scroll"><table><thead><tr>${["პარტია", "მომწოდებელი", "შესყიდვის ჯამი $", "დამატებითი ხარჯი $", "კურსი ₾/$", "შენიშვნა", "სტატუსი", "სრული ღირებულება ₾", "მოქმედება"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${db.batches.map((b, i) => `<tr><td><b>${safe(b.name)}</b>${batchFullySold(b)?' <span class="tag ok">სრულად გაყიდული</span>':""}</td><td><select onchange="changeBatchSupplier(${i},this.value)">${supplierOptions(b.supplier || "")}</select></td>${["purchase", "extra", "rate"].map((k) => `<td><input type="number" step="0.01" value="${n(b[k])}" onchange="editBatch(${i},'${k}',this.value)"></td>`).join("")}<td>${safe(b.note)}${batchExpenseEditor(i)}</td><td><select onchange="editBatch(${i},'status',this.value)">${["დაგეგმილი", "შეკვეთილი", "გზაში", "მიღებული"].map((st) => `<option ${st === b.status ? "selected" : ""}>${st}</option>`).join("")}</select></td><td><b>${money((n(b.purchase) + n(b.extra)) * n(b.rate))}</b></td><td><button type="button" class="row-delete tiny" onclick="deleteBatch(${i})">🗑 წაშლა</button></td></tr>`).join("")}</tbody></table></div><div class="notice">სტატუსის შეცვლა ცვლის მარაგის ხელმისაწვდომობას, მაგრამ არ ცვლის წარსულში დაფიქსირებულ გაყიდვებს.</div>`;
+          `<div class="flex"><h1>შესყიდვების ხარჯების მართვა</h1><button type="button" onclick="openBatchModal()">➕ ახალი პარტია</button></div><div class="panel scroll"><table><thead><tr>${["პარტია", "მომწოდებელი", "შესყიდვის ჯამი (₾/$)", "დამატებითი ხარჯი (₾/$)", "კურსი ₾/ვალუტა", "შენიშვნა", "სტატუსი", "სრული ღირებულება ₾", "მოქმედება"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${db.batches.map((b, i) => `<tr><td><b>${safe(b.name)}</b> <span class="tag">${batchCurrency(b) === "GEL" ? "₾ GEL" : "$ USD"}</span>${batchFullySold(b)?' <span class="tag ok">სრულად გაყიდული</span>':""}</td><td><select onchange="changeBatchSupplier(${i},this.value)">${supplierOptions(b.supplier || "")}</select></td>${["purchase", "extra", "rate"].map((k) => `<td><input type="number" step="0.01" value="${n(b[k])}" onchange="editBatch(${i},'${k}',this.value)" ${k === "rate" && batchCurrency(b) === "GEL" ? "readonly" : ""}></td>`).join("")}<td>${safe(b.note)}${batchExpenseEditor(i)}</td><td><select onchange="editBatch(${i},'status',this.value)">${["დაგეგმილი", "შეკვეთილი", "გზაში", "მიღებული"].map((st) => `<option ${st === b.status ? "selected" : ""}>${st}</option>`).join("")}</select></td><td><b>${money((n(b.purchase) + n(b.extra)) * n(b.rate))}</b></td><td><button type="button" class="row-delete tiny" onclick="deleteBatch(${i})">🗑 წაშლა</button></td></tr>`).join("")}</tbody></table></div><div class="notice">სტატუსის შეცვლა ცვლის მარაგის ხელმისაწვდომობას, მაგრამ არ ცვლის წარსულში დაფიქსირებულ გაყიდვებს.</div>`;
       }
       document.addEventListener(
         "toggle",
@@ -4752,6 +4772,8 @@
         const f = $("newProductForm");
         f.reset();
         refreshBatchOptions();
+        $("npBatch").onchange = syncProductBatchCurrency;
+        syncProductBatchCurrency();
         $("existingProductNames").innerHTML = [
           ...new Set(db.items.map((x) => x.name)),
         ]
@@ -4810,6 +4832,7 @@
           return;
         }
         const batch = $("npBatch").value;
+        if (batchCurrency(db.batches.find(b => b.name === batch)) === "GEL" && rate !== 1) { alert("ადგილობრივი პარტიის კურსი უნდა იყოს 1."); return; }
         if (!db.batches.some((b) => b.name === batch)) {
           alert("აირჩიე არსებული პარტია");
           return;
