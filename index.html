@@ -2548,14 +2548,23 @@
           recovery.append(msg,backup,reload); document.body.append(recovery);
         }
       }
+      // Check only the version first. Download and rebuild large finance tables
+      // only when another device has actually changed the shared record.
+      let financeRefreshInFlight = false;
       async function refreshFinance() {
-        if(!financeClient || financeVersion===null || financeBusy || financeFailed || document.hidden || $("protectedMain").hidden) return;
-        if(document.activeElement?.matches("input,textarea,select,[contenteditable=true]") || document.querySelector(".product-modal:not(.hidden),.extra-dialog-backdrop:not(.hidden)")) return;
+        if (financeRefreshInFlight || !financeClient || financeVersion===null || financeBusy || financeFailed || document.hidden || $("protectedMain").hidden) return;
+        if (document.activeElement?.matches("input,textarea,select,[contenteditable=true]") || document.querySelector(".product-modal:not(.hidden),.extra-dialog-backdrop:not(.hidden)")) return;
         const version=financeVersion;
+        financeRefreshInFlight = true;
         try {
+          const {data,error} = await financeClient.from("skinsea_finance").select("version").eq("id",1).single();
+          if(error) throw error;
+          if (!Number.isSafeInteger(data?.version)) throw Error("მონაცემების ვერსია არასწორია");
+          if(data.version === version || financeBusy || financeFailed || financeVersion!==version || document.hidden) return;
           const row=await readFinance(financeClient);
-          if(!financeBusy && !financeFailed && financeVersion===version && row.version!==version && !document.activeElement?.matches("input,textarea,select,[contenteditable=true]") && !document.querySelector(".product-modal:not(.hidden),.extra-dialog-backdrop:not(.hidden)")) applyFinance(row);
+          if(!financeBusy && !financeFailed && financeVersion===version && row.version!==version && !document.hidden && !document.activeElement?.matches("input,textarea,select,[contenteditable=true]") && !document.querySelector(".product-modal:not(.hidden),.extra-dialog-backdrop:not(.hidden)")) applyFinance(row);
         } catch(e) { if(!financeBusy && !financeFailed) syncStatus("⚠ კავშირი ვერ დადასტურდა — ცვლილებები შეამოწმე"); }
+        finally { financeRefreshInFlight = false; }
       }
       setInterval(refreshFinance, 10000);
       window.addEventListener("focus", refreshFinance);
