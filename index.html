@@ -2627,8 +2627,10 @@
         } catch(e) { if(!financeBusy && !financeFailed) syncStatus("⚠ კავშირი ვერ დადასტურდა — ცვლილებები შეამოწმე"); }
         finally { financeRefreshInFlight = false; }
       }
-      setInterval(refreshFinance, 10000);
-      window.addEventListener("focus", refreshFinance);
+      // Poll quietly in the background while this page is visible.
+      // Do not launch an additional refresh on every browser-tab focus: it
+      // can coincide with browser resume and expensive table rebuilding.
+      setInterval(refreshFinance, 30000);
       window.addEventListener("beforeunload", e=>{if(financeBusy || financeFailed){e.preventDefault();e.returnValue="";}});
       // Recalculate only batches whose product purchase totals changed.
       // Preserve manually entered estimates for untouched batches and all extra expenses.
