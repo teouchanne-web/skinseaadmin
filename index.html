@@ -2462,6 +2462,63 @@
         db.batches.find((x) => x.name === b)?.status || "დაგეგმილი";
       const sold = (i) =>
         Object.values(i.weekly || {}).reduce((a, b) => a + n(b), 0);
+      // Exact sale dates for new sales; legacy records retain their original week allocation.
+      const saleDateFor = (item, weekIndex) => {
+        const d = String(item.saleDate || "");
+        return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : String(db.weeks[weekIndex]?.start || "");
+      };
+      function saleMonthRows(month) {
+        const headers = stockWeekHeaders();
+        const result = [];
+        (db.weeks || []).forEach((week, wi) => {
+          const key = headers[wi * 2]?.[0];
+          if (!key) return;
+          db.items.forEach(item => {
+            const qty = n(item.weekly?.[key]);
+            if (qty > 0 && saleDateFor(item, wi).slice(0, 7) === month)
+              result.push({item, qty, date: saleDateFor(item, wi)});
+          });
+        });
+        return result;
+      }
+      function todaySaleDate() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+      }
+      function weekIndexForSaleDate(date) {
+        return (db.weeks || []).findIndex(w => date >= w.start && date <= w.end);
+      }
+      function askSaleDate(initial) {
+        return new Promise(resolve => {
+          const overlay = document.createElement('div');
+          overlay.className = 'product-modal';
+          overlay.style.zIndex = '10000';
+          overlay.innerHTML = `<div class="product-dialog" style="max-width:390px"><h2>📅 გაყიდვის თარიღი</h2><p class="muted">აირჩიე გაყიდვის რეალური დღე. კვირა ავტომატურად შეირჩევა.</p><label style="display:grid;gap:8px;font-weight:700">თარიღი<input id="skinseaSaleDatePicker" type="date" value="${safe(initial)}" style="width:100%;font-size:16px"></label><div class="product-modal-actions"><button type="button" class="alt" id="skinseaSaleCancel">გაუქმება</button><button type="button" id="skinseaSaleConfirm">შენახვა</button></div></div>`;
+          document.body.appendChild(overlay);
+          const finish = value => { overlay.remove(); resolve(value); };
+          overlay.querySelector('#skinseaSaleCancel').onclick = () => finish(null);
+          overlay.querySelector('#skinseaSaleConfirm').onclick = () => {
+            const date = overlay.querySelector('#skinseaSaleDatePicker').value;
+            if (!date || weekIndexForSaleDate(date) < 0) {
+              alert('ამ თარიღისთვის კვირა ჯერ არ არის დამატებული. დაამატე შესაბამისი კვირა და სცადე ხელახლა.'); return;
+            }
+            finish(date);
+          };
+        });
+      }
+      async function changeSoldDate(idx) {
+        const item = db.items[idx];
+        if (!item || !sold(item)) return;
+        const oldKey = Object.keys(item.weekly || {}).find(k => n(item.weekly[k]) > 0);
+        const date = await askSaleDate(item.saleDate || todaySaleDate());
+        if (!date) return;
+        const wi = weekIndexForSaleDate(date), key = stockWeekHeaders()[wi*2]?.[0];
+        if (!key) return;
+        if (oldKey && oldKey !== key) item.weekly[oldKey] = 0;
+        item.weekly ||= {}; item.weekly[key] = 1;
+        item.saleDate = date;
+        save();
+      }
       const operatingExpenses = () => db.expenses.filter(e => !e.personalUse);
       const personalExpenses = () => db.expenses.filter(e => e.personalUse);
       const remaining = (i) => Math.max(0, 1 - sold(i) - (i.promoSample ? 1 : 0));
@@ -2825,33 +2882,27 @@
         weeks.forEach(w => {if(/^\d{4}-\d{2}/.test(w.start||''))monthKeys.add(w.start.slice(0,7));});
         (db.expenses||[]).forEach(e=>{if(/^\d{4}-\d{2}/.test(e.date||''))monthKeys.add(e.date.slice(0,7));});
         (window.skinseaCourierEntries||[]).forEach(e=>{if(/^\d{4}-\d{2}/.test(e.date||''))monthKeys.add(e.date.slice(0,7));});
+        db.items.forEach(i=>{if(/^\d{4}-\d{2}-\d{2}$/.test(i.saleDate||""))monthKeys.add(i.saleDate.slice(0,7));});
         const keys=[...monthKeys].sort().reverse();
         if(!keys.includes(skinseaSelectedMonth))skinseaSelectedMonth=keys[0];
         const keysByWeek=stockWeekHeaders();
         let qty=0,revenue=0,cost=0;
         const products=new Map();
-        let crosses=false;
-        weeks.forEach((w,idx)=>{
-          if(w.start.slice(0,7)!==skinseaSelectedMonth)return;
-          if(w.end.slice(0,7)!==w.start.slice(0,7))crosses=true;
-          const key=keysByWeek[idx*2]?.[0];
-          if(!key)return;
-          db.items.forEach(item=>{
-            const q=n(item.weekly?.[key]);
-            if(q<=0)return;
-            qty+=q;revenue+=q*n(item.price);cost+=q*n(item.cost);
-            const label=item.name||'უსახელო პროდუქტი';
-            const old=products.get(label)||{qty:0,revenue:0};
-            old.qty+=q;old.revenue+=q*n(item.price);products.set(label,old);
-          });
+        const sales = saleMonthRows(skinseaSelectedMonth);
+        sales.forEach(({item,qty:q}) => {
+          qty += q; revenue += q*n(item.price); cost += q*n(item.cost);
+          const label=item.name||'უსახელო პროდუქტი';
+          const old=products.get(label)||{qty:0,revenue:0};
+          old.qty+=q;old.revenue+=q*n(item.price);products.set(label,old);
         });
+        const crosses = sales.some(({item}) => !item.saleDate);
         const expenses=operatingExpenses().filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
         const courier=(window.skinseaCourierEntries||[]).filter(e=>String(e.date||'').slice(0,7)===skinseaSelectedMonth).reduce((a,e)=>a+n(e.amount),0);
         const tax=revenue*.01,net=revenue-cost-expenses-courier-tax;
         const options=keys.map(k=>`<option value="${k}" ${k===skinseaSelectedMonth?'selected':''}>${skinseaMonthLabel(k)}</option>`).join('');
         const rows=[...products.entries()].sort((a,b)=>b[1].qty-a[1].qty).map(([name,d])=>`<tr><td style="white-space:normal">${safe(name)}</td><td>${d.qty}</td><td>${money(d.revenue)}</td></tr>`).join('');
         const line=(label,value)=>`<div><span>${label}</span><strong>${money(value)}</strong></div>`;
-        return `<div class="panel" id="skinseaMonthlyReport"><div class="monthly-head"><div><h2>📊 თვიური გაყიდვები და მოგება</h2><p class="muted" style="margin:4px 0 0">SKINSEA · თვის ფინანსური შედეგი</p></div><label style="display:grid;gap:5px;font-size:12px;font-weight:700">აირჩიე თვე<select onchange="skinseaSelectedMonth=this.value;renderMonthlyTab()">${options}</select></label></div><div class="monthly-hero"><small>✨ სუფთა მოგება / ზარალი</small><strong>${money(net)}</strong><small>გაყიდული საქონლის, საოპერაციო ხარჯების, კურიერისა და 1%-ის შემდეგ</small></div><div class="monthly-tiles"><div class="monthly-tile"><span>💙 შემოსავალი</span><strong>${money(revenue)}</strong></div><div class="monthly-tile"><span>🛍️ გაყიდული ერთეულები</span><strong>${qty}</strong></div><div class="monthly-tile"><span>📦 გაყიდულის თვითღირებულება</span><strong>${money(cost)}</strong></div><div class="monthly-tile"><span>💸 ხარჯები + კურიერი + 1%</span><strong>${money(expenses+courier+tax)}</strong></div></div><div class="monthly-breakdown">${line('შემოსავალი',revenue)}${line('გაყიდულის თვითღირებულება',cost)}${line('საოპერაციო ხარჯები',expenses)}${line('კურიერის ხარჯი',courier)}${line('1%-იანი გადასახადი',tax)}${line('სუფთა მოგება',net)}</div><div class="monthly-products"><h3>ამ თვეში გაყიდული პროდუქტები</h3><div class="scroll"><table><thead><tr><th>პროდუქტი</th><th>ცალი</th><th>შემოსავალი</th></tr></thead><tbody>${rows||'<tr><td colspan="3">ამ თვეში გაყიდვები არ არის დაფიქსირებული.</td></tr>'}</tbody></table></div></div><div class="monthly-note">⚠️ გაყიდვების თვე განისაზღვრება მარაგის კვირის <b>დაწყების თარიღით</b>. თუ კვირა ორ თვეს მოიცავს, ამ კვირის გაყიდვები სრულად პირველ თვეს მიეკუთვნება${crosses?' — არჩეულ თვეში ასეთი კვირაც არის.':''}. ზუსტი კალენდარული თვიური ანგარიში საჭიროებს თითოეული გაყიდვის თარიღს. ხარჯები და კურიერი კი მათი რეალური თარიღით ითვლება. შეკვეთების რაოდენობა არ ჩანს, რადგან მარაგის გაყიდვების ჩანაწერებთან შეკვეთების საიმედო მიბმა ჯერ არ გვაქვს.</div></div>`;
+        return `<div class="panel" id="skinseaMonthlyReport"><div class="monthly-head"><div><h2>📊 თვიური გაყიდვები და მოგება</h2><p class="muted" style="margin:4px 0 0">SKINSEA · თვის ფინანსური შედეგი</p></div><label style="display:grid;gap:5px;font-size:12px;font-weight:700">აირჩიე თვე<select onchange="skinseaSelectedMonth=this.value;renderMonthlyTab()">${options}</select></label></div><div class="monthly-hero"><small>✨ სუფთა მოგება / ზარალი</small><strong>${money(net)}</strong><small>გაყიდული საქონლის, საოპერაციო ხარჯების, კურიერისა და 1%-ის შემდეგ</small></div><div class="monthly-tiles"><div class="monthly-tile"><span>💙 შემოსავალი</span><strong>${money(revenue)}</strong></div><div class="monthly-tile"><span>🛍️ გაყიდული ერთეულები</span><strong>${qty}</strong></div><div class="monthly-tile"><span>📦 გაყიდულის თვითღირებულება</span><strong>${money(cost)}</strong></div><div class="monthly-tile"><span>💸 ხარჯები + კურიერი + 1%</span><strong>${money(expenses+courier+tax)}</strong></div></div><div class="monthly-breakdown">${line('შემოსავალი',revenue)}${line('გაყიდულის თვითღირებულება',cost)}${line('საოპერაციო ხარჯები',expenses)}${line('კურიერის ხარჯი',courier)}${line('1%-იანი გადასახადი',tax)}${line('სუფთა მოგება',net)}</div><div class="monthly-products"><h3>ამ თვეში გაყიდული პროდუქტები</h3><div class="scroll"><table><thead><tr><th>პროდუქტი</th><th>ცალი</th><th>შემოსავალი</th></tr></thead><tbody>${rows||'<tr><td colspan="3">ამ თვეში გაყიდვები არ არის დაფიქსირებული.</td></tr>'}</tbody></table></div></div><div class="monthly-note">📅 ახალი გაყიდვები თვეში რეალური გაყიდვის თარიღით ნაწილდება. ძველი გაყიდვები, რომლებსაც ზუსტი თარიღი არ ჰქონდათ შენახული, ისტორიულად კვირის დაწყების თარიღით რჩება. ხარჯები და კურიერი მათი რეალური თარიღით ითვლება. შეკვეთების რაოდენობა არ ჩანს, რადგან მარაგის გაყიდვების ჩანაწერებთან შეკვეთების საიმედო მიბმა ჯერ არ გვაქვს.</div></div>`;
       }
       function renderMonthlyTab() {
         const panel = document.getElementById("monthlyTab");
@@ -2860,22 +2911,15 @@
       function renderOverview() {
         renderMonthlyTab();
         let s = stats();
-        // Monthly dashboard figures use the same week/date allocation as the monthly report.
+        // Monthly dashboard figures use exact sale dates when available; legacy sales use week start.
         // Lifetime inventory and restocking balances remain unchanged.
         const overviewMonth = new Date().toLocaleDateString('en-CA').slice(0, 7);
         const overviewWeekKeys = stockWeekHeaders();
         let monthSales = 0, monthRevenue = 0, monthCost = 0;
-        (db.weeks || []).forEach((week, index) => {
-          if (String(week.start || '').slice(0, 7) !== overviewMonth) return;
-          const weekKey = overviewWeekKeys[index * 2]?.[0];
-          if (!weekKey) return;
-          db.items.forEach(item => {
-            const qty = n(item.weekly?.[weekKey]);
-            if (qty <= 0) return;
-            monthSales += qty;
-            monthRevenue += qty * n(item.price);
-            monthCost += qty * n(item.cost);
-          });
+        saleMonthRows(overviewMonth).forEach(({item,qty}) => {
+          monthSales += qty;
+          monthRevenue += qty*n(item.price);
+          monthCost += qty*n(item.cost);
         });
         const monthExpenses = operatingExpenses()
           .filter(e => String(e.date || '').slice(0, 7) === overviewMonth)
@@ -3872,7 +3916,7 @@
         db.items[idx].ads[key] = val;
         save();
       }
-      function editWeek(idx, key, val) {
+      async function editWeek(idx, key, val) {
         const item = db.items[idx];
         if (!item) return;
         const old = n(item.weekly?.[key]);
@@ -3893,8 +3937,20 @@
           return;
         }
         if (v === old) return;
+        let actualKey = key;
+        if (v === 1) {
+          const date = await askSaleDate(todaySaleDate());
+          if (!date) { const input=document.activeElement; if(input?.matches('input[type="number"]'))input.value=old; return; }
+          const wi = weekIndexForSaleDate(date);
+          actualKey = stockWeekHeaders()[wi*2]?.[0];
+          if (!actualKey) return;
+          item.saleDate = date;
+        } else {
+          delete item.saleDate;
+        }
         item.weekly ||= {};
-        item.weekly[key] = v;
+        if (actualKey !== key) item.weekly[key] = 0;
+        item.weekly[actualKey] = v;
         // Persist without replacing the table or resetting its filter/scroll.
         save({ skipRender: true });
         const active = document.activeElement;
@@ -3914,6 +3970,7 @@
         }
         // Refresh dependent views without resetting stock scroll.
         document.querySelectorAll("#stockTable tbody tr").forEach(tr=>{if(Number(tr.querySelector(".stock-row-select")?.dataset.id)===Number(item.id)) tr.dataset.sold=sold(item)>0?"1":"0";});
+        if (actualKey !== key) renderStock();
         filterStock();
         renderOverview(); renderWeekly(); renderSold(); renderBatches();
       }
@@ -4444,19 +4501,19 @@
         // December 6 sales only, as confirmed by the owner.
         const monthKey = new Date().toLocaleDateString('en-CA').slice(0,7);
         const allSales = db.items.map((item,idx)=>({item,idx,week:headers.find(([key])=>n(item.weekly?.[key])>0)})).filter(r=>sold(r.item)>0);
-        const courierEligible = allSales.filter(r=>monthKey==='2026-12' && /06 Dec|Dec 06|6 Dec/.test(r.week?.[1]||'') && (/PDRN Pink Collagen Capsule Cream|Madagascar Centella Ampoule/i).test(r.item.name));
-        const courierTotal = monthKey==='2026-12' ? 6 : 0;
+        const courierEligible = allSales.filter(r=>(r.item.saleDate ? r.item.saleDate==='2026-12-06' : /06 Dec|Dec 06|6 Dec/.test(r.week?.[1]||'')) && (/PDRN Pink Collagen Capsule Cream|Madagascar Centella Ampoule/i).test(r.item.name));
+        const courierTotal = 6;
         const courierRevenue = courierEligible.reduce((a,r)=>a+n(r.item.price),0);
         const courierFor = (idx) => courierEligible.some(r=>r.idx===idx) && courierRevenue>0 ? courierTotal*n(db.items[idx].price)/courierRevenue : 0;
         const transferFor = (item,idx) => Math.round((n(item.price)-n(item.cost)-n(item.price)*.01-courierFor(idx))*100)/100;
         const savingsTotal = rows.reduce((a,r)=>a+transferFor(r.item,r.idx),0);
         const soldNetAmount = (item,idx) => money(transferFor(item,idx));
-        $("soldTab").innerHTML=`<h1>🛍️ გაყიდული პროდუქტები</h1><p class="muted">Savings-ის თანხა = გაყიდვის ფასი − თვითღირებულება − 1% − ამ შეკვეთაზე მიკუთვნებული კურიერი. რეკლამა და სხვა საოპერაციო ხარჯები მხოლოდ თვის საერთო მოგება/ზარალში რჩება.</p><div class="cards">${metric("გაყიდული რაოდენობა",rows.length,"ცალი")}${metric("შემოსავალი",money(rev))}${metric("თვითღირებულება",money(cost))}${metric("მთლიანი მოგება",money(rev-cost))}${`<div class="metric" style="background:#d9f3df;border:1px solid #8bcea0;color:#14532d"><small>💚 Savings-ის ჯამი (ნაჩვენები გაყიდვები)</small><h2 style="color:#14532d">${safe(money(savingsTotal))}</h2><small>უკვე გადარიცხული თანხები არ არის გამოკლებული</small></div>`}</div><p class="muted" style="margin:8px 0">ℹ️ 2026 წლის 6 დეკემბრის Medicube PDRN კრემსა და SKIN1004 Centella ამპულაზე ჯამურად 6 ₾ კურიერია განაწილებული. სხვა გაყიდვებისთვის კურიერის ავტომატური მიბმა არ არსებობს — ახალი შეკვეთების კურიერი გადაამოწმე გადარიცხვამდე. თვის ზარალი ცალკე რჩება.</p><div class="flex" style="margin:12px 0;gap:8px;flex-wrap:wrap"><input id="soldSearchInput" class="search" placeholder="მოძებნე პროდუქტი..." value="${safe(soldSearch)}" onchange="soldSearch=this.value;renderSold()"><select onchange="soldBatchFilter=this.value;renderSold()"><option value="">ყველა პარტია</option>${db.batches.map(b=>`<option ${soldBatchFilter===b.name?"selected":""}>${safe(b.name)}</option>`).join("")}</select><select onchange="soldWeekFilter=this.value;renderSold()"><option value="">ყველა კვირა</option>${headers.map(([k,l])=>`<option value="${safe(k)}" ${soldWeekFilter===k?"selected":""}>${safe(l)}</option>`).join("")}</select></div><div class="panel scroll"><table><thead><tr>${["#","პროდუქტი","პარტია","კვირა","თვითღირებულება","გაყიდვის ფასი","Savings-ზე გადასატანი","მოქმედება"].map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(({item:i,idx,week},rowNumber)=>`<tr><td>${rowNumber+1}</td><td>${safe(i.name)}</td><td>${safe(i.batch)}</td><td>${safe(week?.[1]||"—")}</td><td>${money(i.cost)}</td><td>${money(i.price)}</td><td>${soldNetAmount(i,idx)}</td><td><button type="button" class="alt" onclick="returnSoldStock(${idx})">↩ მარაგში დაბრუნება</button></td></tr>`).join("") || '<tr><td colspan="8">გაყიდული პროდუქტები არ არის</td></tr>'}</tbody></table></div>`;
+        $("soldTab").innerHTML=`<h1>🛍️ გაყიდული პროდუქტები</h1><p class="muted">Savings-ის თანხა = გაყიდვის ფასი − თვითღირებულება − 1% − ამ შეკვეთაზე მიკუთვნებული კურიერი. რეკლამა და სხვა საოპერაციო ხარჯები მხოლოდ თვის საერთო მოგება/ზარალში რჩება.</p><div class="cards">${metric("გაყიდული რაოდენობა",rows.length,"ცალი")}${metric("შემოსავალი",money(rev))}${metric("თვითღირებულება",money(cost))}${metric("მთლიანი მოგება",money(rev-cost))}${`<div class="metric" style="background:#d9f3df;border:1px solid #8bcea0;color:#14532d"><small>💚 Savings-ის ჯამი (ნაჩვენები გაყიდვები)</small><h2 style="color:#14532d">${safe(money(savingsTotal))}</h2><small>უკვე გადარიცხული თანხები არ არის გამოკლებული</small></div>`}</div><p class="muted" style="margin:8px 0">ℹ️ 2026 წლის 6 დეკემბრის Medicube PDRN კრემსა და SKIN1004 Centella ამპულაზე ჯამურად 6 ₾ კურიერია განაწილებული. სხვა გაყიდვებისთვის კურიერის ავტომატური მიბმა არ არსებობს — ახალი შეკვეთების კურიერი გადაამოწმე გადარიცხვამდე. თვის ზარალი ცალკე რჩება.</p><div class="flex" style="margin:12px 0;gap:8px;flex-wrap:wrap"><input id="soldSearchInput" class="search" placeholder="მოძებნე პროდუქტი..." value="${safe(soldSearch)}" onchange="soldSearch=this.value;renderSold()"><select onchange="soldBatchFilter=this.value;renderSold()"><option value="">ყველა პარტია</option>${db.batches.map(b=>`<option ${soldBatchFilter===b.name?"selected":""}>${safe(b.name)}</option>`).join("")}</select><select onchange="soldWeekFilter=this.value;renderSold()"><option value="">ყველა კვირა</option>${headers.map(([k,l])=>`<option value="${safe(k)}" ${soldWeekFilter===k?"selected":""}>${safe(l)}</option>`).join("")}</select></div><div class="panel scroll"><table><thead><tr>${["#","პროდუქტი","პარტია","კვირა","გაყიდვის თარიღი","თვითღირებულება","გაყიდვის ფასი","Savings-ზე გადასატანი","მოქმედება"].map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(({item:i,idx,week},rowNumber)=>`<tr><td>${rowNumber+1}</td><td>${safe(i.name)}</td><td>${safe(i.batch)}</td><td>${safe(week?.[1]||"—")}</td><td>${i.saleDate ? safe(dateDisplay(i.saleDate)) : '<span class="muted">ძველი ჩანაწერი</span>'}<div><button type="button" class="extra-edit-btn" onclick="changeSoldDate(${idx})">📅 არჩევა / შეცვლა</button></div></td><td>${money(i.cost)}</td><td>${money(i.price)}</td><td>${soldNetAmount(i,idx)}</td><td><button type="button" class="alt" onclick="returnSoldStock(${idx})">↩ მარაგში დაბრუნება</button></td></tr>`).join("") || '<tr><td colspan="9">გაყიდული პროდუქტები არ არის</td></tr>'}</tbody></table></div>`;
       }
       function returnSoldStock(idx) {
         const item=db.items[idx]; if(!item || !sold(item)) return;
         if(!confirm("გაყიდვის გაუქმება და მარაგში დაბრუნება? ფინანსური ჯამებიც განახლდება.")) return;
-        Object.keys(item.weekly||{}).forEach(k=>{item.weekly[k]=0;}); save();
+        Object.keys(item.weekly||{}).forEach(k=>{item.weekly[k]=0;}); delete item.saleDate; save();
       }
       function batchFullySold(b) { const items=db.items.filter(i=>i.batch===b.name); return b.status==="მიღებული" && items.length>0 && items.every(i=>remaining(i)===0); }
       // Read-only reconciliation: compares batch purchase total with item-level costs.
